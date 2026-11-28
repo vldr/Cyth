@@ -343,7 +343,7 @@ static int import_callback(CyVM* vm, const char* filename, const char* importer_
 static int string_equals(CyString* left, CyString* right)
 {
   return left == right ||
-         (left->size == right->size && memcmp(left->data, right->data, left->size) == 0);
+         (left->length == right->length && memcmp(left->data, right->data, left->length) == 0);
 }
 
 static CyString* string_int_cast(int n)
@@ -361,7 +361,7 @@ static CyString* string_int_cast(int n)
   uintptr_t size = sizeof(CyString) + length + 1;
 
   CyString* result = GC_malloc_atomic(size);
-  result->size = length;
+  result->length = length;
   result->data[length] = '\0';
   memcpy(result->data, data + index, length);
 
@@ -375,7 +375,7 @@ static CyString* string_float_cast(float n)
   uintptr_t size = sizeof(CyString) + length + 1;
 
   CyString* result = GC_malloc_atomic(size);
-  result->size = length;
+  result->length = length;
   result->data[length] = '\0';
   memcpy(result->data, data, length);
 
@@ -388,7 +388,7 @@ static CyString* string_char_cast(char n)
   uintptr_t size = sizeof(CyString) + length + 1;
 
   CyString* result = GC_malloc_atomic(size);
-  result->size = length;
+  result->length = length;
   result->data[0] = n;
   result->data[length] = '\0';
 
@@ -643,7 +643,7 @@ static void generate_string_literal_expression(CyVM* vm, MIR_op_t dest, const ch
   {
     uintptr_t size = sizeof(CyString) + length + 1;
     CyString* string = memory_alloc(size);
-    string->size = length;
+    string->length = length;
     string->data[length] = '\0';
     memcpy(string->data, literal, length);
 
@@ -1969,7 +1969,7 @@ static int string_hash(CyString* n)
 {
   uint32_t hash = 0x811c9dc5;
 
-  for (int i = 0; i < n->size; i++)
+  for (int i = 0; i < n->length; i++)
   {
     hash ^= n->data[i];
     hash *= 0x01000193;
@@ -1980,14 +1980,14 @@ static int string_hash(CyString* n)
 
 static int string_index_of(CyString* haystack, CyString* needle)
 {
-  if (needle->size == 0)
+  if (needle->length == 0)
     return 0;
 
-  for (int i = 0; i <= haystack->size - needle->size; i++)
+  for (int i = 0; i <= haystack->length - needle->length; i++)
   {
     bool match = true;
 
-    for (int j = 0; j < needle->size; j++)
+    for (int j = 0; j < needle->length; j++)
     {
       if (haystack->data[i + j] != needle->data[j])
       {
@@ -2005,16 +2005,16 @@ static int string_index_of(CyString* haystack, CyString* needle)
 
 static int string_count(CyString* haystack, CyString* needle)
 {
-  if (needle->size == 0)
-    return haystack->size + 1;
+  if (needle->length == 0)
+    return haystack->length + 1;
 
   int count = 0;
 
-  for (int i = 0; i <= haystack->size - needle->size; i++)
+  for (int i = 0; i <= haystack->length - needle->length; i++)
   {
     bool match = true;
 
-    for (int j = 0; j < needle->size; j++)
+    for (int j = 0; j < needle->length; j++)
     {
       if (haystack->data[i + j] != needle->data[j])
       {
@@ -2026,7 +2026,7 @@ static int string_count(CyString* haystack, CyString* needle)
     if (match)
     {
       count++;
-      i += needle->size - 1;
+      i += needle->length - 1;
     }
   }
 
@@ -2042,21 +2042,21 @@ static CyString* string_replace(CyString* input, CyString* old, CyString* new)
   if (count == 0)
     return input;
 
-  int size = input->size + count * (new->size - old->size);
+  int length = input->length + count * (new->length - old->length);
 
-  CyString* result = GC_malloc_atomic(sizeof(CyString) + size + 1);
-  result->size = size;
-  result->data[size] = '\0';
+  CyString* result = GC_malloc_atomic(sizeof(CyString) + length + 1);
+  result->length = length;
+  result->data[length] = '\0';
 
-  if (old->size > 0)
+  if (old->length > 0)
   {
-    for (int i = 0, k = 0; i < input->size;)
+    for (int i = 0, k = 0; i < input->length;)
     {
       bool match = true;
 
-      for (int j = 0; j < old->size; j++)
+      for (int j = 0; j < old->length; j++)
       {
-        if (i + j >= input->size || input->data[i + j] != old->data[j])
+        if (i + j >= input->length || input->data[i + j] != old->data[j])
         {
           match = false;
           break;
@@ -2065,11 +2065,11 @@ static CyString* string_replace(CyString* input, CyString* old, CyString* new)
 
       if (match)
       {
-        for (int j = 0; j < new->size; j++)
+        for (int j = 0; j < new->length; j++)
           result->data[k + j] = new->data[j];
 
-        i += old->size;
-        k += new->size;
+        i += old->length;
+        k += new->length;
       }
       else
       {
@@ -2082,14 +2082,14 @@ static CyString* string_replace(CyString* input, CyString* old, CyString* new)
   }
   else
   {
-    for (int i = 0, k = 0; i <= input->size;)
+    for (int i = 0, k = 0; i <= input->length;)
     {
-      for (int j = 0; j < new->size; j++)
+      for (int j = 0; j < new->length; j++)
         result->data[k + j] = new->data[j];
 
-      if (i < input->size)
+      if (i < input->length)
       {
-        k += new->size;
+        k += new->length;
         result->data[k] = input->data[i];
       }
 
@@ -2103,23 +2103,23 @@ static CyString* string_replace(CyString* input, CyString* old, CyString* new)
 
 static CyString* string_trim(CyString* input)
 {
-  if (!input->size)
+  if (!input->length)
     return input;
 
   int start = 0;
-  int end = input->size - 1;
+  int end = input->length - 1;
 
-  while (start < input->size && isspace(input->data[start]))
+  while (start < input->length && isspace(input->data[start]))
     start++;
 
   while (end >= start && isspace(input->data[end]))
     end--;
 
-  int size = end - start + 1;
+  int length = end - start + 1;
 
-  CyString* result = GC_malloc_atomic(sizeof(CyString) + size + 1);
-  result->size = size;
-  result->data[size] = '\0';
+  CyString* result = GC_malloc_atomic(sizeof(CyString) + length + 1);
+  result->length = length;
+  result->data[length] = '\0';
 
   for (int i = start, j = 0; i <= end; i++, j++)
     result->data[j] = input->data[i];
@@ -2129,13 +2129,13 @@ static CyString* string_trim(CyString* input)
 
 static int string_starts_with(CyString* input, CyString* target)
 {
-  if (target->size == 0)
+  if (target->length == 0)
     return true;
 
-  if (input->size < target->size)
+  if (input->length < target->length)
     return false;
 
-  for (int i = 0; i < target->size; i++)
+  for (int i = 0; i < target->length; i++)
   {
     if (input->data[i] != target->data[i])
       return false;
@@ -2146,15 +2146,15 @@ static int string_starts_with(CyString* input, CyString* target)
 
 static int string_ends_with(CyString* input, CyString* target)
 {
-  if (target->size == 0)
+  if (target->length == 0)
     return true;
 
-  if (input->size < target->size)
+  if (input->length < target->length)
     return false;
 
-  for (int i = 0; i < target->size; i++)
+  for (int i = 0; i < target->length; i++)
   {
-    if (input->data[input->size - 1 - i] != target->data[target->size - 1 - i])
+    if (input->data[input->length - 1 - i] != target->data[target->length - 1 - i])
       return false;
   }
 
@@ -2168,19 +2168,19 @@ static int string_contains(CyString* input, CyString* target)
 
 static CyArray* string_split(CyString* input, CyString* delim)
 {
-  if (delim->size == 0)
+  if (delim->length == 0)
   {
     CyArray* result = GC_malloc(sizeof(CyArray));
-    result->size = input->size;
-    result->capacity = input->size;
-    result->data = GC_malloc(sizeof(CyString*) * input->size);
+    result->length = input->length;
+    result->capacity = input->length;
+    result->data = GC_malloc(sizeof(CyString*) * input->length);
 
     CyString** data = result->data;
 
-    for (int i = 0; i < input->size; i++)
+    for (int i = 0; i < input->length; i++)
     {
       CyString* item = GC_malloc_atomic(sizeof(CyString) + 1 + 1);
-      item->size = 1;
+      item->length = 1;
       item->data[0] = input->data[i];
       item->data[1] = '\0';
 
@@ -2195,7 +2195,7 @@ static CyArray* string_split(CyString* input, CyString* delim)
     int count = string_count(input, delim) + 1;
 
     CyArray* result = GC_malloc(sizeof(CyArray));
-    result->size = count;
+    result->length = count;
     result->capacity = count;
     result->data = GC_malloc(sizeof(CyString*) * count);
 
@@ -2204,11 +2204,11 @@ static CyArray* string_split(CyString* input, CyString* delim)
     int current = 0;
     int previous = 0;
 
-    while (current <= input->size - delim->size)
+    while (current <= input->length - delim->length)
     {
       bool match = true;
 
-      for (int j = 0; j < delim->size; j++)
+      for (int j = 0; j < delim->length; j++)
       {
         if (input->data[current + j] != delim->data[j])
         {
@@ -2219,17 +2219,17 @@ static CyArray* string_split(CyString* input, CyString* delim)
 
       if (match)
       {
-        const int size = current - previous;
+        const int length = current - previous;
 
-        CyString* item = GC_malloc_atomic(sizeof(CyString) + size + 1);
-        item->size = size;
-        item->data[size] = '\0';
-        memcpy(item->data, input->data + previous, size);
+        CyString* item = GC_malloc_atomic(sizeof(CyString) + length + 1);
+        item->length = length;
+        item->data[length] = '\0';
+        memcpy(item->data, input->data + previous, length);
 
         *data = item;
         data += 1;
 
-        current += delim->size;
+        current += delim->length;
         previous = current;
       }
       else
@@ -2238,12 +2238,12 @@ static CyArray* string_split(CyString* input, CyString* delim)
       }
     }
 
-    const int size = input->size - previous;
+    const int length = input->length - previous;
 
-    CyString* item = GC_malloc_atomic(sizeof(CyString) + size + 1);
-    item->size = size;
-    item->data[size] = '\0';
-    memcpy(item->data, input->data + previous, size);
+    CyString* item = GC_malloc_atomic(sizeof(CyString) + length + 1);
+    item->length = length;
+    item->data[length] = '\0';
+    memcpy(item->data, input->data + previous, length);
 
     *data = item;
     data += 1;
@@ -2254,37 +2254,37 @@ static CyArray* string_split(CyString* input, CyString* delim)
 
 static CyString* string_join(CyArray* input, CyString* delim)
 {
-  if (input->size == 0)
+  if (input->length == 0)
   {
     CyString* result = GC_malloc_atomic(sizeof(CyString) + 1);
-    result->size = 0;
-    result->data[result->size] = '\0';
+    result->length = 0;
+    result->data[result->length] = '\0';
 
     return result;
   }
 
   CyString** data = (CyString**)input->data;
 
-  int size = delim->size * (input->size - 1);
-  for (int i = 0; i < input->size; i++)
-    size += data[i]->size;
+  int length = delim->length * (input->length - 1);
+  for (int i = 0; i < input->length; i++)
+    length += data[i]->length;
 
-  CyString* result = GC_malloc_atomic(sizeof(CyString) + size + 1);
-  result->size = size;
-  result->data[size] = '\0';
+  CyString* result = GC_malloc_atomic(sizeof(CyString) + length + 1);
+  result->length = length;
+  result->data[length] = '\0';
 
-  for (int i = 0, k = 0; i < input->size; i++)
+  for (int i = 0, k = 0; i < input->length; i++)
   {
     CyString* item = data[i];
-    memcpy((char*)result->data + k, item->data, item->size);
+    memcpy((char*)result->data + k, item->data, item->length);
 
-    k += item->size;
+    k += item->length;
 
-    if (i != input->size - 1)
+    if (i != input->length - 1)
     {
-      memcpy((char*)result->data + k, delim->data, delim->size);
+      memcpy((char*)result->data + k, delim->data, delim->length);
 
-      k += delim->size;
+      k += delim->length;
     }
   }
 
@@ -2294,27 +2294,27 @@ static CyString* string_join(CyArray* input, CyString* delim)
 static CyArray* string_to_array(CyString* input)
 {
   CyArray* result = GC_malloc(sizeof(CyArray));
-  result->size = input->size;
-  result->capacity = input->size;
-  result->data = GC_malloc_atomic(sizeof(char) * input->size);
+  result->length = input->length;
+  result->capacity = input->length;
+  result->data = GC_malloc_atomic(sizeof(char) * input->length);
 
-  memcpy(result->data, input->data, input->size);
+  memcpy(result->data, input->data, input->length);
 
   return result;
 }
 
 static CyString* string_pad(CyString* input, int pad)
 {
-  const int size = pad + input->size;
+  const int length = pad + input->length;
 
-  CyString* result = GC_malloc_atomic(sizeof(CyString) + size + 1);
-  result->size = size;
-  result->data[size] = '\0';
+  CyString* result = GC_malloc_atomic(sizeof(CyString) + length + 1);
+  result->length = length;
+  result->data[length] = '\0';
 
   for (int i = 0; i < pad; i++)
     result->data[i] = ' ';
 
-  for (int i = 0; i < input->size; i++)
+  for (int i = 0; i < input->length; i++)
     result->data[pad + i] = input->data[i];
 
   return result;

@@ -943,14 +943,14 @@ The `cyth.h` header provides a `CyArray` struct definition which matches the mem
 ```cpp
 typedef struct _CY_ARRAY
 {
-  int size;
+  int length;
   int capacity;
   void* data;
 } CyArray;
 ```
 
-The `size` field is how many elements are in the array.
-The `capacity` field is how many elements are allocated.
+The `length` field is how many elements are in the array.
+The `capacity` field is how many elements are allocated (not the size in bytes).
 Lastly, the `data` field points to the underlying allocated buffer.
 
 Now, for example, let's pass an `int[]` array from Cyth to C:
@@ -968,7 +968,7 @@ Then, in our C application, we'll create the `printArray` function which will pr
 void printArray(CyArray* array) {
   int* data = array->data;
 
-  for (int i = 0; i < array->size; i++) {
+  for (int i = 0; i < array->length; i++) {
     printf("%d\n", data[i]);
   }
 }
@@ -987,7 +987,7 @@ int main(int argc, char* argv[]) {
 
 You can now run the above code and you should see `1 2 3 4 5 6` appear in your terminal.
 
-> You don't need to check if `array` is a `NULL` pointer because arrays are *NEVER* null. By default, they are empty. But, the `data` field may be `NULL` if the `size`/`capacity` is zero.
+> You don't need to check if `array` is a `NULL` pointer because arrays are *NEVER* null. By default, they are empty. But, the `data` field may be `NULL` if the `length`/`capacity` is zero.
 
 ---
 
@@ -1007,15 +1007,15 @@ So, with this in mind, let's create a `makeArray` function which will allocate a
 #include <cyth.h>
 
 CyArray* makeArray() {
-  const int SIZE = 2;
+  const int LENGTH = 2;
 
-  int* data = cyth_alloc(1, sizeof(int) * SIZE);
+  int* data = cyth_alloc(1, sizeof(int) * LENGTH);
   data[0] = 10;
   data[1] = 20;
 
   CyArray* array = cyth_alloc(0, sizeof(CyArray));
-  array->size = SIZE;
-  array->capacity = SIZE;
+  array->length = LENGTH;
+  array->capacity = LENGTH;
   array->data = data;
 
   return array;
@@ -1024,7 +1024,7 @@ CyArray* makeArray() {
 void printArray(CyArray* array) {
   int* data = array->data;
 
-  for (int i = 0; i < array->size; i++) {
+  for (int i = 0; i < array->length; i++) {
     printf("%d\n", data[i]);
   }
 }
@@ -1057,12 +1057,12 @@ The `cyth.h` header provides a `CyString` struct definition which matches the me
 ```cpp
 typedef struct _CY_STRING
 {
-  int size;
+  int length;
   char data[];
 } CyString;
 ```
 
-The `size` field is how many characters are in the string.
+The `length` field is how many characters are in the string.
 
 The `data` field is the character data array. Specifically, it's a flexible array member, meaning the string characters are stored directly within the CyString object rather than in a separate allocation. The character data is contiguous and null-terminated (for C compatibility).
 
@@ -1110,9 +1110,9 @@ void* cyth_alloc(int atomic, uintptr_t size)
 ```
 
 Allocating Cyth strings can be tricky, because you need to ensure three things:
-1. The size of the allocation must be `sizeof(CyString) + size + 1`.
+1. The size of the allocation must be `sizeof(CyString) + length + 1`.
 
-   Where `size` is the number of characters in the string and the extra `1` is for the NULL terminator which appears at the end of the `data` array.
+   Where `length` is the number of characters in the string and the extra `1` is for the NULL terminator which appears at the end of the `data` array.
   
 2. You *MUST* place a `NULL` terminator at the end of the `data` array.
 
@@ -1127,12 +1127,12 @@ So, with this in mind, let's create a `makeString` function which will allocate 
 
 CyString* makeString() {
   const char* text = "Hi everyone!";
-  int size = strlen(text);
+  int length = strlen(text);
 
-  CyString* string = (CyString*) cyth_alloc(1, sizeof(CyString) + size + 1);
-  memcpy(string->data, text, size);
-  string->data[size] = '\0';
-  string->size = size;
+  CyString* string = (CyString*) cyth_alloc(1, sizeof(CyString) + length + 1);
+  memcpy(string->data, text, length);
+  string->data[length] = '\0';
+  string->length = length;
 
   return string;
 }

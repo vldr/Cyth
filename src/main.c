@@ -44,7 +44,7 @@ static void log_char(char n)
 
 static void log_string(CyString* n)
 {
-  fwrite(n->data, 1, n->size, stdout);
+  fwrite(n->data, 1, n->length, stdout);
   putchar('\n');
 }
 

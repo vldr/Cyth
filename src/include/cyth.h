@@ -11,13 +11,13 @@ extern "C"
   typedef struct _CY_VM CyVM;
   typedef struct _CY_STRING
   {
-    int size;
+    int length;
     char data[];
   } CyString;
 
   typedef struct _CY_ARRAY
   {
-    int size;
+    int length;
     int capacity;
     void* data;
   } CyArray;

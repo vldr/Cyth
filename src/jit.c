@@ -960,14 +960,10 @@ static Function* generate_array_push_string_function(CyVM* vm, DataType data_typ
   Function* function = map_get_function(&vm->functions, name);
   if (!function)
   {
-    DataType element_data_type = DATA_TYPE(TYPE_CHAR);
-
     MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_VOID));
     MIR_var_t params[] = {
       { .name = "ptr", .size = 0, .type = data_type_to_sized_mir_type(data_type) },
-      { .name = "string_ptr",
-        .size = 0,
-        .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_STRING)) }
+      { .name = "value", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_STRING)) }
     };
 
     MIR_item_t previous_function = vm->function;
@@ -984,76 +980,107 @@ static Function* generate_array_push_string_function(CyVM* vm, DataType data_typ
     vm->function = function->func;
 
     MIR_reg_t ptr = MIR_reg(vm->ctx, "ptr", vm->function->u.func);
-    MIR_reg_t string_ptr = MIR_reg(vm->ctx, "string_ptr", vm->function->u.func);
+    MIR_reg_t value = MIR_reg(vm->ctx, "value", vm->function->u.func);
+
+    MIR_reg_t array_ptr = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, array_ptr),
+                                 generate_array_data_op(vm, ptr)));
+
+    MIR_reg_t array_length = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, array_length),
+                                 generate_array_length_op(vm, ptr)));
+
+    MIR_reg_t array_capacity = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, array_capacity),
+                                 generate_array_capacity_op(vm, ptr)));
+
+    MIR_reg_t string_length = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, string_length),
+                                 generate_string_length_op(vm, value)));
+
+    MIR_reg_t needed_capacity = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_ADDS, MIR_new_reg_op(vm->ctx, needed_capacity),
+                                 MIR_new_reg_op(vm->ctx, array_length),
+                                 MIR_new_reg_op(vm->ctx, string_length)));
 
     {
-      MIR_reg_t new_size = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_ADDS, MIR_new_reg_op(vm->ctx, new_size),
-                                   generate_array_length_op(vm, ptr),
-                                   generate_string_length_op(vm, string_ptr)));
-
       MIR_label_t push_label = MIR_new_label(vm->ctx);
-      MIR_label_t resize_label = MIR_new_label(vm->ctx);
+      MIR_label_t update_label = MIR_new_label(vm->ctx);
+      MIR_label_t empty_label = MIR_new_label(vm->ctx);
 
       MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_UBGES, MIR_new_label_op(vm->ctx, resize_label),
-                                   MIR_new_reg_op(vm->ctx, new_size),
-                                   generate_array_capacity_op(vm, ptr)));
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_JMP, MIR_new_label_op(vm->ctx, push_label)));
+                      MIR_new_insn(vm->ctx, MIR_UBLES, MIR_new_label_op(vm->ctx, push_label),
+                                   MIR_new_reg_op(vm->ctx, needed_capacity),
+                                   MIR_new_reg_op(vm->ctx, array_capacity)));
 
-      MIR_append_insn(vm->ctx, vm->function, resize_label);
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_BF, MIR_new_label_op(vm->ctx, empty_label),
+                                   MIR_new_reg_op(vm->ctx, array_capacity)));
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_LSH, MIR_new_reg_op(vm->ctx, array_capacity),
+                                   MIR_new_reg_op(vm->ctx, array_capacity),
+                                   MIR_new_int_op(vm->ctx, 1)));
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_ADD, MIR_new_reg_op(vm->ctx, array_capacity),
+                                   MIR_new_reg_op(vm->ctx, array_capacity),
+                                   MIR_new_reg_op(vm->ctx, string_length)));
+
+      generate_realloc_expression(vm, MIR_new_reg_op(vm->ctx, array_ptr),
+                                  MIR_new_reg_op(vm->ctx, array_ptr),
+                                  MIR_new_reg_op(vm->ctx, array_capacity));
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_JMP, MIR_new_label_op(vm->ctx, update_label)));
+
+      MIR_append_insn(vm->ctx, vm->function, empty_label);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, array_capacity),
+                                   MIR_new_reg_op(vm->ctx, string_length)));
+
+      generate_malloc_atomic_expression(vm, array_ptr, MIR_new_reg_op(vm->ctx, array_capacity));
+
+      MIR_append_insn(vm->ctx, vm->function, update_label);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_MOV, generate_array_data_op(vm, ptr),
+                                   MIR_new_reg_op(vm->ctx, array_ptr)));
 
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_MOV, generate_array_capacity_op(vm, ptr),
-                                   MIR_new_reg_op(vm->ctx, new_size)));
-
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_UMULOS, generate_array_capacity_op(vm, ptr),
-                                   generate_array_capacity_op(vm, ptr),
-                                   MIR_new_int_op(vm->ctx, 2 * size_data_type(element_data_type))));
-
-      generate_realloc_expression(vm, generate_array_data_op(vm, ptr),
-                                  generate_array_data_op(vm, ptr),
-                                  generate_array_capacity_op(vm, ptr));
+                                   MIR_new_reg_op(vm->ctx, array_capacity)));
 
       MIR_append_insn(vm->ctx, vm->function, push_label);
     }
 
     {
-      MIR_reg_t dest_ptr = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
       MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_MOV, MIR_new_reg_op(vm->ctx, dest_ptr),
-                                   generate_array_length_op(vm, ptr)));
-
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_UMULO, MIR_new_reg_op(vm->ctx, dest_ptr),
-                                   MIR_new_reg_op(vm->ctx, dest_ptr),
-                                   MIR_new_int_op(vm->ctx, size_data_type(element_data_type))));
-
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_ADD, MIR_new_reg_op(vm->ctx, dest_ptr),
-                                   MIR_new_reg_op(vm->ctx, dest_ptr),
-                                   generate_array_data_op(vm, ptr)));
-
-      MIR_reg_t source_ptr = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
-      MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_ADD, MIR_new_reg_op(vm->ctx, source_ptr),
-                                   MIR_new_reg_op(vm->ctx, string_ptr),
+                      MIR_new_insn(vm->ctx, MIR_ADD, MIR_new_reg_op(vm->ctx, value),
+                                   MIR_new_reg_op(vm->ctx, value),
                                    MIR_new_int_op(vm->ctx, sizeof(unsigned int))));
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_ADD, MIR_new_reg_op(vm->ctx, array_ptr),
+                                   MIR_new_reg_op(vm->ctx, array_ptr),
+                                   MIR_new_reg_op(vm->ctx, array_length)));
 
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_call_insn(vm->ctx, 5, MIR_new_ref_op(vm->ctx, vm->memcpy.proto),
                                         MIR_new_ref_op(vm->ctx, vm->memcpy.func),
-                                        MIR_new_reg_op(vm->ctx, dest_ptr),
-                                        MIR_new_reg_op(vm->ctx, source_ptr),
-                                        generate_string_length_op(vm, string_ptr)));
+                                        MIR_new_reg_op(vm->ctx, array_ptr),
+                                        MIR_new_reg_op(vm->ctx, value),
+                                        MIR_new_reg_op(vm->ctx, string_length)));
 
       MIR_append_insn(vm->ctx, vm->function,
-                      MIR_new_insn(vm->ctx, MIR_ADDS, generate_array_length_op(vm, ptr),
-                                   generate_array_length_op(vm, ptr),
-                                   generate_string_length_op(vm, string_ptr)));
+                      MIR_new_insn(vm->ctx, MIR_MOV, generate_array_length_op(vm, ptr),
+                                   MIR_new_reg_op(vm->ctx, needed_capacity)));
     }
 
     map_put_function(&vm->functions, name, function);

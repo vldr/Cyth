@@ -2873,11 +2873,11 @@ static const char* generate_array_push_string_function(DataType this_data_type)
 
       BinaryenStructSet(
         codegen.module, 0, THIS(),
-        BinaryenArrayNew(
-          codegen.module, array_type,
-          BinaryenBinary(codegen.module, BinaryenMulInt32(), CONSTANT(2),
-                         BinaryenBinary(codegen.module, BinaryenAddInt32(), VALUE_SIZE(), SIZE())),
-          generate_default_initialization(element_data_type))),
+        BinaryenArrayNew(codegen.module, array_type,
+                         BinaryenBinary(codegen.module, BinaryenAddInt32(), VALUE_SIZE(),
+                                        BinaryenBinary(codegen.module, BinaryenMulInt32(),
+                                                       CONSTANT(2), CAPACITY())),
+                         generate_default_initialization(element_data_type))),
 
       BinaryenArrayCopy(codegen.module, ARRAY(), CONSTANT(0), TEMP(), CONSTANT(0), SIZE())
     };
@@ -2914,7 +2914,7 @@ static const char* generate_array_push_string_function(DataType this_data_type)
 
       BinaryenIf(
         codegen.module,
-        BinaryenBinary(codegen.module, BinaryenGeSInt32(),
+        BinaryenBinary(codegen.module, BinaryenGtSInt32(),
                        BinaryenBinary(codegen.module, BinaryenAddInt32(), VALUE_SIZE(), SIZE()),
                        CAPACITY()),
         resize, NULL),

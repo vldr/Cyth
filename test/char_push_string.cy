@@ -11,22 +11,22 @@ log("Length " + a.length + " Capacity " + a.capacity)
 a.pushString("")
 log("Length " + a.length + " Capacity " + a.capacity)
 
-# Length 3 Capacity 6
+# Length 3 Capacity 3
 
 a.pushString("hello")
 log("Length " + a.length + " Capacity " + a.capacity)
 
-# Length 8 Capacity 16
+# Length 8 Capacity 11
 
 a.pushString("world")
 log("Length " + a.length + " Capacity " + a.capacity)
 
-# Length 13 Capacity 16
+# Length 13 Capacity 27
 
 a.pushString("hej")
 log("Length " + a.length + " Capacity " + a.capacity)
 
-# Length 16 Capacity 32
+# Length 16 Capacity 27
 
 for char a in a
     if a == '\0'

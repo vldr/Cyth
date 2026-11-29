@@ -366,23 +366,31 @@ jobs:
           msbuild test.vcxproj
           msbuild testwasm.vcxproj
 
-      - name: Build (MIR)
+      - name: Build and Test (MIR) (MultiThreaded)
         run: |
-          cmake.exe -S . -B winbuild
-          cd winbuild
+          cmake.exe -S . -B winbuild-mt -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cd winbuild-mt
+
           msbuild cyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=x64
           msbuild libcyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=x64
-
-      - name: Test (MIR)
-        run: |
-          cd winbuild
           msbuild test.vcxproj -property:Configuration=Release -property:Platform=x64
-        
+
+      - name: Build (MIR) (MultiThreadedDLL)
+        run: |
+          cmake.exe -S . -B winbuild-md -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+          cd winbuild-md
+
+          msbuild libcyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=x64
+
       - name: Bundle
         run: |
-          copy src\include\cyth.h winbuild\Release\
-          cd winbuild\Release
-          tar.exe -a -c -f cyth.zip cyth.exe cyth.lib cyth.h
+          mkdir bundle
+          copy src\include\cyth.h bundle\
+          copy winbuild-mt\Release\cyth.exe bundle\
+          copy winbuild-mt\Release\cyth.lib bundle\cyth_mt.lib
+          copy winbuild-md\Release\cyth.lib bundle\cyth_md.lib
+          cd bundle
+          tar.exe -a -c -f cyth.zip cyth.exe cyth_mt.lib cyth_md.lib cyth.h
 
       - name: Publish
         uses: svenstaro/upload-release-action@v2
@@ -416,23 +424,31 @@ jobs:
           msbuild test.vcxproj
           msbuild testwasm.vcxproj
 
-      - name: Build (MIR)
+      - name: Build and Test (MIR) (MultiThreaded)
         run: |
-          cmake.exe -S . -B winbuild
-          cd winbuild
+          cmake.exe -S . -B winbuild-mt -A ARM64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cd winbuild-mt
+
           msbuild cyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=ARM64
           msbuild libcyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=ARM64
-
-      - name: Test (MIR)
-        run: |
-          cd winbuild
           msbuild test.vcxproj -property:Configuration=Release -property:Platform=ARM64
-        
+
+      - name: Build (MIR) (MultiThreadedDLL)
+        run: |
+          cmake.exe -S . -B winbuild-md -A ARM64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+          cd winbuild-md
+
+          msbuild libcyth.vcxproj -t:rebuild -property:Configuration=Release -property:Platform=ARM64
+
       - name: Bundle
         run: |
-          copy src\include\cyth.h winbuild\Release\
-          cd winbuild\Release
-          tar.exe -a -c -f cyth.zip cyth.exe cyth.lib cyth.h
+          mkdir bundle
+          copy src\include\cyth.h bundle\
+          copy winbuild-mt\Release\cyth.exe bundle\
+          copy winbuild-mt\Release\cyth.lib bundle\cyth_mt.lib
+          copy winbuild-md\Release\cyth.lib bundle\cyth_md.lib
+          cd bundle
+          tar.exe -a -c -f cyth.zip cyth.exe cyth_mt.lib cyth_md.lib cyth.h
 
       - name: Publish
         uses: svenstaro/upload-release-action@v2

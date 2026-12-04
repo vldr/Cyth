@@ -1,6 +1,5 @@
 #include "checker.h"
 #include "array.h"
-#include "environment.h"
 #include "expression.h"
 #include "lexer.h"
 #include "main.h"
@@ -14,6 +13,12 @@ typedef struct _TOKEN_LINK
   Token token;
   struct _TOKEN_LINK* previous;
 } TokenLink;
+
+typedef struct _ENVIRONMENT
+{
+  MapVarStmt variables;
+  struct _ENVIRONMENT* parent;
+} Environment;
 
 static struct
 {
@@ -410,6 +415,39 @@ static void error_match_not_exhaustive(Token token, ArrayStr missing_cases)
   error(token, message);
 }
 
+static Environment* environment_init(Environment* parent)
+{
+  Environment* environment = ALLOC(Environment);
+  environment->parent = parent;
+  map_init_var_stmt(&environment->variables, 0, 0);
+
+  return environment;
+}
+
+static bool environment_check_variable(Environment* environment, const char* name)
+{
+  return map_get_var_stmt(&environment->variables, name) != NULL;
+}
+
+static VarStmt* environment_get_variable(Environment* environment, const char* name)
+{
+  while (environment)
+  {
+    VarStmt* variable = map_get_var_stmt(&environment->variables, name);
+    if (variable)
+      return variable;
+
+    environment = environment->parent;
+  }
+
+  return NULL;
+}
+
+static void environment_set_variable(Environment* environment, const char* name, VarStmt* variable)
+{
+  map_put_var_stmt(&environment->variables, name, variable);
+}
+
 static inline int align(int value, int alignment)
 {
   return ((value + alignment - 1) / alignment) * alignment;
@@ -420,7 +458,8 @@ ArrayVarStmt checker_global_locals(void)
   return checker.global_locals;
 }
 
-const char* function_data_type_to_string(const char* name, DataType data_type)
+const char* function_data_type_to_string(const char* name, DataType data_type,
+                                         bool include_return_type)
 {
   switch (data_type.type)
   {
@@ -437,12 +476,14 @@ const char* function_data_type_to_string(const char* name, DataType data_type)
     while (*c)
       array_add(&string, *c++);
 
-    array_add(&string, '.');
+    if (include_return_type)
+    {
+      array_add(&string, '.');
 
-    c = data_type_to_string(function->data_type);
-    while (*c)
-      array_add(&string, *c++);
-
+      c = data_type_to_string(function->data_type);
+      while (*c)
+        array_add(&string, *c++);
+    }
     array_add(&string, '(');
 
     for (unsigned int i = offset; i < function->parameters.size; i++)
@@ -1809,7 +1850,7 @@ static void init_function_declaration(FuncStmt* statement)
     statement->function_data_type.function = statement;
   }
 
-  statement->name.lexeme = function_data_type_to_string(name, statement->function_data_type);
+  statement->name.lexeme = function_data_type_to_string(name, statement->function_data_type, true);
   statement->name.length = strlen(statement->name.lexeme);
 
   if (checker.function || checker.loop || checker.match || checker.cond)
@@ -3004,8 +3045,8 @@ static DataType check_call_expression(CallExpr* expression)
         .lexeme = "this",
         .filename = function->name.filename,
       };
-      argument->var.variable = array_at(&function->parameters, 0);
-      argument->var.variable->reg = 1;
+      argument->var.variable = ALLOC(VarStmt);
+      argument->var.variable->scope = SCOPE_THIS;
       argument->var.template_types = NULL;
       argument->var.data_type = DATA_TYPE(TYPE_OBJECT);
       argument->var.data_type.class = checker.class;
@@ -3158,20 +3199,11 @@ static DataType check_call_expression(CallExpr* expression)
     ClassStmt* class = callee_data_type.class;
     VarStmt* variable = map_get_var_stmt(class->members, "__init__");
 
-    Expr* argument = EXPR();
-    argument->type = EXPR_LITERAL;
-    argument->literal.data_type = DATA_TYPE(TYPE_NULL);
-    argument->literal.data_type.null_function = ALLOC(bool);
-    *argument->literal.data_type.null_function = false;
-
-    array_prepend(&expression->arguments, argument);
-
     if (variable && (variable->data_type.type == TYPE_FUNCTION_MEMBER ||
                      variable->data_type.type == TYPE_FUNCTION_GROUP))
     {
       DataType function_data_type = variable->data_type;
-      expand_function_group(&function_data_type, argument_data_types,
-                            expression->arguments.size - 1);
+      expand_function_group(&function_data_type, argument_data_types, expression->arguments.size);
 
       if (function_data_type.type == TYPE_FUNCTION_GROUP)
       {
@@ -3183,20 +3215,20 @@ static DataType check_call_expression(CallExpr* expression)
                              ? function_data_type.function
                              : function_data_type.function_member.function;
       int number_of_arguments = array_size(&expression->arguments);
-      int expected_number_of_arguments = array_size(&function->parameters);
+      int expected_number_of_arguments = array_size(&function->parameters) - 1;
 
       if (number_of_arguments != expected_number_of_arguments)
       {
-        error_invalid_arity(expression->callee_token, expected_number_of_arguments - 1,
-                            number_of_arguments - 1);
+        error_invalid_arity(expression->callee_token, expected_number_of_arguments,
+                            number_of_arguments);
         return DATA_TYPE(TYPE_VOID);
       }
 
-      for (int i = 1; i < number_of_arguments; i++)
+      for (int i = 0; i < number_of_arguments; i++)
       {
-        VarStmt* parameter = function->parameters.elems[i];
+        VarStmt* parameter = function->parameters.elems[i + 1];
 
-        DataType argument_data_type = argument_data_types[i - 1];
+        DataType argument_data_type = argument_data_types[i];
         DataType parameter_data_type = parameter->data_type;
 
         data_type_inference(&expression->arguments.elems[i], &argument_data_type,
@@ -3205,28 +3237,26 @@ static DataType check_call_expression(CallExpr* expression)
         if (!equal_data_type(argument_data_type, parameter_data_type) &&
             !assignable_data_type(false, parameter_data_type, argument_data_type))
         {
-          error_type_mismatch(expression->argument_tokens.elems[i - 1], parameter_data_type,
+          error_type_mismatch(expression->argument_tokens.elems[i], parameter_data_type,
                               argument_data_type);
           checker.error = false;
         }
       }
 
       expression->function_name =
-        variable->data_type.type == TYPE_FUNCTION_GROUP
-          ? function_data_type_to_string(class->name.lexeme, function_data_type)
-          : class->name.lexeme;
+        function_data_type_to_string(class->name.lexeme, function_data_type, false);
       expression->function = function;
     }
     else
     {
       int number_of_arguments = array_size(&expression->arguments);
-      if (number_of_arguments > 1)
+      if (number_of_arguments > 0)
       {
-        error_invalid_arity(expression->callee_token, 0, number_of_arguments - 1);
+        error_invalid_arity(expression->callee_token, 0, number_of_arguments);
         return DATA_TYPE(TYPE_VOID);
       }
 
-      expression->function_name = class->name.lexeme;
+      expression->function_name = memory_sprintf("%s()", class->name.lexeme);
       expression->function = class->default_constructor;
     }
 

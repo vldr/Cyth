@@ -52,6 +52,7 @@ typedef enum _SCOPE
 {
   SCOPE_NONE,
   SCOPE_LOCAL,
+  SCOPE_THIS,
   SCOPE_GLOBAL,
   SCOPE_CLASS
 } Scope;

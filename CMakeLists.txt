@@ -63,9 +63,9 @@ else()
 endif()
 
 set(SOURCES
-    src/array.h src/checker.c src/checker.h src/environment.c src/environment.h
-    src/expression.h src/lexer.c src/lexer.h src/main.h src/map.c src/map.h
-    src/memory.c src/memory.h src/parser.c src/parser.h src/statement.h
+    src/array.h src/checker.c src/checker.h src/expression.h src/lexer.c
+    src/lexer.h src/main.h src/map.c src/map.h src/memory.c src/memory.h
+    src/parser.c src/parser.h src/statement.h
 )
 
 if (WASM OR EMSCRIPTEN)

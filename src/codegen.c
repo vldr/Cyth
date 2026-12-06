@@ -1,6 +1,7 @@
 #include "array.h"
 #include "checker.h"
 #include "expression.h"
+#include "include/cyth.h"
 #include "lexer.h"
 #include "main.h"
 #include "map.h"
@@ -83,6 +84,7 @@ static struct
   MapStrbufInt string_constants;
   ArrayDebugInfo debug_info;
   MapSInt filenames;
+  const char* main_function;
   const char* function;
   int strings;
   int loop;
@@ -4981,7 +4983,7 @@ static BinaryenExpressionRef generate_variable_declaration(VarStmt* statement)
 static BinaryenExpressionRef generate_function_declaration(FuncStmt* statement)
 {
   if (BinaryenGetFunction(codegen.module, statement->name.lexeme) &&
-      strcmp(codegen.function, "<start>") != 0)
+      strcmp(codegen.function, codegen.main_function) != 0)
     return NULL;
 
   ArrayBinaryenType parameter_types;
@@ -5015,9 +5017,11 @@ static BinaryenExpressionRef generate_function_declaration(FuncStmt* statement)
   BinaryenType params = BinaryenTypeCreate(parameter_types.elems, parameter_types.size);
   BinaryenType results = data_type_to_binaryen_type(statement->data_type);
 
-  if (statement->import)
+  if (statement->imported)
   {
-    BinaryenAddFunctionImport(codegen.module, name, statement->import, name, params, results);
+    BinaryenAddFunctionImport(codegen.module, name, statement->module_name,
+                              statement->import_name ? statement->import_name : name, params,
+                              results);
 
     if (parameters_contain_string)
       generate_string_export_functions();
@@ -5399,6 +5403,8 @@ void cyth_wasm_init(void)
 {
   array_init(&codegen.statements_list);
   map_init_sint(&codegen.filenames, 0, 0);
+
+  codegen.main_function = "<start>";
 }
 
 int cyth_wasm_load_string(const char* filename, const char* string)
@@ -5454,8 +5460,22 @@ int cyth_wasm_load_string(const char* filename, const char* string)
   return true;
 }
 
-int cyth_wasm_load_function(const char* signature, const char* module)
+int cyth_wasm_load_function(const char* signature, const char* module_name)
 {
+  return cyth_wasm_load_function_with_name(signature, module_name, NULL);
+}
+
+int cyth_wasm_load_function_with_name(const char* signature, const char* module_name,
+                                      const char* import_name)
+{
+  if (!module_name)
+    return false;
+
+  module_name = memory_strdup(module_name);
+
+  if (import_name)
+    import_name = memory_strdup(import_name);
+
   lexer_init(signature, (char*)signature, codegen.error_callback);
   ArrayToken tokens = lexer_scan();
 
@@ -5463,10 +5483,14 @@ int cyth_wasm_load_function(const char* signature, const char* module)
     return false;
 
   parser_init(tokens, codegen.error_callback);
-  Stmt* statement = parser_parse_import_function_declaration_statement(module);
+  Stmt* statement = parser_parse_import_function_declaration_statement();
 
   if (parser_errors() || statement == NULL)
     return false;
+
+  FuncStmt* function = &statement->func;
+  function->module_name = module_name;
+  function->import_name = import_name;
 
   ArrayStmt statements;
   array_init(&statements);
@@ -5488,7 +5512,7 @@ int cyth_wasm_compile(int compile, int logging)
   codegen.loop = 0;
   codegen.strings = 0;
   codegen.this = -1;
-  codegen.function = "<start>";
+  codegen.function = codegen.main_function;
   codegen.module = BinaryenModuleCreate();
   codegen.class = BinaryenTypeNone();
 
@@ -5578,6 +5602,12 @@ int cyth_wasm_compile(int compile, int logging)
 clean_up:
   memory_reset();
   return result;
+}
+
+void cyth_wasm_set_entry_point_name(const char* name)
+{
+  if (name && *name)
+    codegen.main_function = memory_strdup(name);
 }
 
 void cyth_wasm_set_error_callback(void (*error_callback)(const char* filename, int start_line,

@@ -1912,8 +1912,9 @@ static void init_function_declaration(FuncStmt* statement)
 
             if (equal)
             {
-              error_overload_conflict(
-                statement->import && !function->import ? function->name : statement->name, name);
+              error_overload_conflict(statement->imported && !function->imported ? function->name
+                                                                                 : statement->name,
+                                      name);
               return;
             }
           }
@@ -3123,7 +3124,7 @@ static DataType check_call_expression(CallExpr* expression)
       }
     }
 
-    if (!function->import)
+    if (!function->imported)
       link(expression->callee_token, function->name_raw, function->name_raw.length);
 
     expression->function = function;
@@ -4559,7 +4560,7 @@ static void check_function_declaration(FuncStmt* statement)
     init_function_declaration(statement);
   }
 
-  if (statement->body.size && statement->import)
+  if (statement->body.size && statement->imported)
   {
     error_imported_functions_cannot_have_bodies(statement->name);
     return;
@@ -4590,7 +4591,7 @@ static void check_function_declaration(FuncStmt* statement)
     environment_set_variable(checker.environment, name, parameter);
   }
 
-  if (statement->import == NULL && statement->data_type.type != TYPE_VOID &&
+  if (!statement->imported && statement->data_type.type != TYPE_VOID &&
       !analyze_statements(statement->body))
   {
     error_no_return(statement->name);

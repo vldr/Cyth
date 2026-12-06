@@ -63,7 +63,17 @@ typedef struct _FUNC_STMT
 
   Token name;
   Token name_raw;
-  const void* import;
+  bool imported;
+
+  union {
+    struct
+    {
+      const char* module_name;
+      const char* import_name;
+    };
+
+    uintptr_t address;
+  };
 
   ArrayVarStmt variables;
   ArrayVarStmt parameters;

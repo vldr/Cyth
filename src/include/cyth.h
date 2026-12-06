@@ -27,7 +27,7 @@ extern "C"
 
   // Loads a string to compile.
   //
-  // You MUST call this after "cyth_init" but before "cyth_compile".
+  // You MUST call this function after "cyth_init" but before "cyth_compile".
   //
   // [filename] is the name to be associated with the provided source code (will appear in the error
   // callback).
@@ -40,7 +40,7 @@ extern "C"
 
   // Loads a file to compile.
   //
-  // You MUST call this after "cyth_init" but before "cyth_compile".
+  // You MUST call this function after "cyth_init" but before "cyth_compile".
   //
   // [filename] is the path to a file that contains source code to be compiled.
   //
@@ -48,9 +48,9 @@ extern "C"
   // error has occurred (which will also call the error callback).
   int cyth_load_file(CyVM* vm, const char* filename);
 
-  // Loads an external C function to compile.
+  // Loads an external C function to be used inside Cyth.
   //
-  // You MUST call this after "cyth_init" but before "cyth_compile".
+  // You MUST call this function after "cyth_init" but before "cyth_compile".
   //
   // [signature] is the declaration of the function.
   //
@@ -66,11 +66,11 @@ extern "C"
   //
   //    cyth_load_function(vm, "void print(string text)", (uintptr_t)print);
   //
-  // [func] must be the address to the external C function.
+  // [address] is the address to the external C function.
   //
   // This function will return 1 if the function was successfully loaded, or return 0, if an error
   // has occurred (which will also call the error callback).
-  int cyth_load_function(CyVM* vm, const char* signature, uintptr_t func);
+  int cyth_load_function(CyVM* vm, const char* signature, uintptr_t address);
 
   // Compiles the Cyth source code to machine instructions.
   //
@@ -242,7 +242,7 @@ extern "C"
   // Loads an external function to compile.
   //
   // [signature] is the declaration of the function.
-  // [module] is the module that the function will be imported from.
+  // [module_name] is the module that the function will be imported from.
   //
   // For example, if I want to import and use the "print" function in Cyth:
   //
@@ -250,7 +250,7 @@ extern "C"
   //
   // The corresponding C code would look like:
   //
-  //    cyth_wasm_load_function(vm, "void print(string text)", "env");
+  //    cyth_wasm_load_function("void print(string text)", "env");
   //
   // And the corresponding JS code would look like:
   //
@@ -258,7 +258,31 @@ extern "C"
   //      env: { "print.void(string)": print },
   //    });
   //
-  int cyth_wasm_load_function(const char* signature, const char* module);
+  int cyth_wasm_load_function(const char* signature, const char* module_name);
+
+  // Loads an external function to compile with a custom import name.
+  //
+  // [signature] is the declaration of the function.
+  // [module_name] is the module that the function will be imported from.
+  // [import_name] is the import name, overriding Cyth's default name mangling. If NULL, this
+  // function will fall back to using Cyth name mangling.
+  //
+  // For example, if I want to import and use the "print" function in Cyth:
+  //
+  //    print("Hello from Cyth!")
+  //
+  // The corresponding C code would look like:
+  //
+  //    cyth_wasm_load_function_with_name("void print(string text)", "env", "my_print");
+  //
+  // And the corresponding JS code would look like:
+  //
+  //    await WebAssembly.instantiate(bytecode, {
+  //      env: { "my_print": print },
+  //    });
+  //
+  int cyth_wasm_load_function_with_name(const char* signature, const char* module_name,
+                                        const char* import_name);
 
   // Compiles the Cyth source code to a WASM binary.
   //
@@ -267,6 +291,14 @@ extern "C"
   //
   // If the function ran successfully, the result callback will be called (see below).
   int cyth_wasm_compile(int compile, int logging);
+
+  // Sets the name of the entry point main function.
+  //
+  // You MUST call this function after "cyth_wasm_init" but before "cyth_wasm_compile".
+  //
+  // [name] is the name for the entry point function. By default, Cyth uses "<start>" as the
+  // name for its entry point function.
+  void cyth_wasm_set_entry_point_name(const char* name);
 
   // Sets the result callback function.
   //

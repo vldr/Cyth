@@ -12,6 +12,6 @@ ArrayStmt parser_parse(void);
 
 Stmt* parser_parse_class_declaration_statement(ClassTemplateStmt* template);
 Stmt* parser_parse_function_declaration_statement(FuncTemplateStmt* template);
-Stmt* parser_parse_import_function_declaration_statement(const void* import);
+Stmt* parser_parse_import_function_declaration_statement(void);
 
 #endif

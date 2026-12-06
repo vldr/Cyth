@@ -1020,7 +1020,10 @@ static Stmt* function_declaration_statement(DataTypeToken type, Token name)
   stmt->func.type = type;
   stmt->func.name = name;
   stmt->func.name_raw = name;
-  stmt->func.import = NULL;
+  stmt->func.module_name = NULL;
+  stmt->func.import_name = NULL;
+  stmt->func.address = 0;
+  stmt->func.imported = false;
   stmt->func.item = NULL;
   stmt->func.proto = NULL;
   stmt->func.item_prototype = NULL;
@@ -1991,7 +1994,7 @@ Stmt* parser_parse_function_declaration_statement(FuncTemplateStmt* template)
   return function_declaration_statement(template->type, template->name);
 }
 
-Stmt* parser_parse_import_function_declaration_statement(const void* import)
+Stmt* parser_parse_import_function_declaration_statement(void)
 {
   ArrayStmt stmts;
   array_init(&stmts);
@@ -2008,7 +2011,7 @@ Stmt* parser_parse_import_function_declaration_statement(const void* import)
   if (function->body.size)
     return NULL;
 
-  function->import = import;
+  function->imported = true;
 
   return statement;
 }

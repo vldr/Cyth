@@ -5181,7 +5181,7 @@ static void generate_variable_declaration(CyVM* vm, VarStmt* statement)
 
 static void generate_function_declaration(CyVM* vm, FuncStmt* statement)
 {
-  if (statement->import)
+  if (statement->imported)
     return;
 
   if (statement->item == NULL || statement->proto == NULL)
@@ -5448,10 +5448,10 @@ static void init_function_declaration(CyVM* vm, FuncStmt* statement)
     MIR_new_proto_arr(vm->ctx, memory_sprintf("%s.proto", statement->name.lexeme),
                       statement->data_type.type != TYPE_VOID, res_types, vars.size, vars.elems);
 
-  if (statement->import)
+  if (statement->imported)
   {
     statement->item = MIR_new_import(vm->ctx, statement->name.lexeme);
-    MIR_load_external(vm->ctx, statement->name.lexeme, (uintptr_t)statement->import);
+    MIR_load_external(vm->ctx, statement->name.lexeme, statement->address);
   }
   else
   {
@@ -5899,8 +5899,11 @@ int cyth_error(CyVM* vm)
   return vm->error;
 }
 
-int cyth_load_function(CyVM* vm, const char* signature, uintptr_t func)
+int cyth_load_function(CyVM* vm, const char* signature, uintptr_t address)
 {
+  if (!address)
+    return false;
+
   lexer_init(signature, signature, vm->error_callback);
   ArrayToken tokens = lexer_scan();
 
@@ -5908,10 +5911,13 @@ int cyth_load_function(CyVM* vm, const char* signature, uintptr_t func)
     return false;
 
   parser_init(tokens, vm->error_callback);
-  Stmt* statement = parser_parse_import_function_declaration_statement((void*)func);
+  Stmt* statement = parser_parse_import_function_declaration_statement();
 
   if (parser_errors() || statement == NULL)
     return false;
+
+  FuncStmt* function = &statement->func;
+  function->address = address;
 
   ArrayStmt statements;
   array_init(&statements);

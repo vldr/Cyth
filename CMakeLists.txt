@@ -20,7 +20,7 @@ if (EMSCRIPTEN)
                      "-sEXPORTED_FUNCTIONS=_free,_memory_alloc,_cyth_wasm_init,_cyth_wasm_load_function, \
                                             _cyth_wasm_compile,_cyth_wasm_set_error_callback,_cyth_wasm_set_result_callback, \
                                             _cyth_wasm_set_link_callback,_cyth_wasm_set_import_callback,_cyth_wasm_load_string, \
-                                            _cyth_wasm_set_entry_point_name,_cyth_wasm_load_function_with_name"
+                                            _cyth_wasm_set_entry_point_name,_cyth_wasm_load_function_with_name,_cyth_wasm_set_export_functions"
                      )
 
     add_custom_target(test

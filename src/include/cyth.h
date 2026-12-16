@@ -300,6 +300,14 @@ extern "C"
   // name for its entry point function.
   void cyth_wasm_set_entry_point_name(const char* name);
 
+  // Enables/disables exporting Cyth functions to the WASM runtime.
+  //
+  // You MUST call this function after "cyth_wasm_init" but before "cyth_wasm_compile".
+  //
+  // [value] is 1 which exports every Cyth function to the WASM runtime, otherwise is 0 which
+  // disables exporting Cyth functions. The default value is 1.
+  void cyth_wasm_set_export_functions(int value);
+
   // Sets the result callback function.
   //
   // This callback is called after "cyth_wasm_compile" finishes successfully. The callback is

@@ -4858,6 +4858,127 @@ void checker_init(ArrayArrayStmt statements_list,
   init_globals();
 }
 
+void checker_init_memory_functions(void)
+{
+  {
+    VarStmt* variable = ALLOC(VarStmt);
+    variable->name = TOKEN_EMPTY();
+    variable->type = DATA_TYPE_TOKEN_EMPTY();
+    variable->function = NULL;
+    variable->initializer = NULL;
+    variable->scope = SCOPE_GLOBAL;
+    variable->index = -1;
+    variable->data_type = DATA_TYPE(TYPE_FUNCTION_INTERNAL);
+    variable->data_type.function_internal.name = "alloc";
+    variable->data_type.function_internal.this = NULL;
+    variable->data_type.function_internal.return_type = ALLOC(DataType);
+    variable->data_type.function_internal.return_type->type = TYPE_INTEGER;
+
+    array_init(&variable->data_type.function_internal.parameter_types);
+    array_add(&variable->data_type.function_internal.parameter_types, DATA_TYPE(TYPE_INTEGER));
+
+    environment_set_variable(checker.environment, variable->data_type.function_internal.name,
+                             variable);
+  }
+
+  {
+    VarStmt* variable = ALLOC(VarStmt);
+    variable->name = TOKEN_EMPTY();
+    variable->type = DATA_TYPE_TOKEN_EMPTY();
+    variable->function = NULL;
+    variable->initializer = NULL;
+    variable->scope = SCOPE_GLOBAL;
+    variable->index = -1;
+    variable->data_type = DATA_TYPE(TYPE_FUNCTION_INTERNAL);
+    variable->data_type.function_internal.name = "allocReset";
+    variable->data_type.function_internal.this = NULL;
+    variable->data_type.function_internal.return_type = ALLOC(DataType);
+    variable->data_type.function_internal.return_type->type = TYPE_VOID;
+
+    array_init(&variable->data_type.function_internal.parameter_types);
+
+    environment_set_variable(checker.environment, variable->data_type.function_internal.name,
+                             variable);
+  }
+
+  const char* writers[] = {
+    "writeInt",
+    "writeInt8",
+    "writeInt16",
+    "writeFloat",
+  };
+  DataType writer_param_types[] = {
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_FLOAT),
+  };
+
+  for (unsigned int i = 0; i < sizeof(writers) / sizeof_ptr(writers); i++)
+  {
+    const char* name = writers[i];
+    DataType param_type = writer_param_types[i];
+
+    VarStmt* variable = ALLOC(VarStmt);
+    variable->name = TOKEN_EMPTY();
+    variable->type = DATA_TYPE_TOKEN_EMPTY();
+    variable->function = NULL;
+    variable->initializer = NULL;
+    variable->scope = SCOPE_GLOBAL;
+    variable->index = -1;
+    variable->data_type = DATA_TYPE(TYPE_FUNCTION_INTERNAL);
+    variable->data_type.function_internal.name = name;
+    variable->data_type.function_internal.this = NULL;
+    variable->data_type.function_internal.return_type = ALLOC(DataType);
+    variable->data_type.function_internal.return_type->type = TYPE_VOID;
+
+    array_init(&variable->data_type.function_internal.parameter_types);
+    array_add(&variable->data_type.function_internal.parameter_types, DATA_TYPE(TYPE_INTEGER));
+    array_add(&variable->data_type.function_internal.parameter_types, param_type);
+
+    environment_set_variable(checker.environment, variable->data_type.function_internal.name,
+                             variable);
+  }
+
+  const char* readers[] = {
+    "readInt",
+    "readInt8",
+    "readInt16",
+    "readFloat",
+  };
+  DataType reader_return_types[] = {
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_INTEGER),
+    DATA_TYPE(TYPE_FLOAT),
+  };
+
+  for (unsigned int i = 0; i < sizeof(readers) / sizeof_ptr(readers); i++)
+  {
+    const char* name = readers[i];
+    DataType return_type = reader_return_types[i];
+
+    VarStmt* variable = ALLOC(VarStmt);
+    variable->name = TOKEN_EMPTY();
+    variable->type = DATA_TYPE_TOKEN_EMPTY();
+    variable->function = NULL;
+    variable->initializer = NULL;
+    variable->scope = SCOPE_GLOBAL;
+    variable->index = -1;
+    variable->data_type = DATA_TYPE(TYPE_FUNCTION_INTERNAL);
+    variable->data_type.function_internal.name = name;
+    variable->data_type.function_internal.this = NULL;
+    variable->data_type.function_internal.return_type = ALLOC(DataType);
+    *variable->data_type.function_internal.return_type = return_type;
+
+    array_init(&variable->data_type.function_internal.parameter_types);
+    array_add(&variable->data_type.function_internal.parameter_types, DATA_TYPE(TYPE_INTEGER));
+
+    environment_set_variable(checker.environment, variable->data_type.function_internal.name,
+                             variable);
+  }
+}
+
 int checker_errors(void)
 {
   return checker.errors;

@@ -89,6 +89,7 @@ static struct
   int strings;
   int loop;
   int this;
+  bool export_functions;
 
   void (*error_callback)(const char* filename, int start_line, int start_column, int end_line,
                          int end_column, const char* message);
@@ -2373,13 +2374,16 @@ static const char* generate_string_at_function(void)
 
 static void generate_string_export_functions(void)
 {
-  if (!BinaryenGetExport(codegen.module, generate_string_length_function()))
-    BinaryenAddFunctionExport(codegen.module, generate_string_length_function(),
-                              generate_string_length_function());
+  if (codegen.export_functions)
+  {
+    if (!BinaryenGetExport(codegen.module, generate_string_length_function()))
+      BinaryenAddFunctionExport(codegen.module, generate_string_length_function(),
+                                generate_string_length_function());
 
-  if (!BinaryenGetExport(codegen.module, generate_string_at_function()))
-    BinaryenAddFunctionExport(codegen.module, generate_string_at_function(),
-                              generate_string_at_function());
+    if (!BinaryenGetExport(codegen.module, generate_string_at_function()))
+      BinaryenAddFunctionExport(codegen.module, generate_string_at_function(),
+                                generate_string_at_function());
+  }
 }
 
 static BinaryenHeapType generate_box_heap_binaryen_type(TypeBuilderRef type_builder_ref,
@@ -3541,6 +3545,180 @@ static const char* generate_string_has_next_function(DataType this_data_type)
 #undef CONSTANT
 }
 
+static const char* generate_memory_and_counter(void)
+{
+  const char* counter_name = "memory.counter";
+
+  if (!BinaryenHasMemory(codegen.module))
+  {
+    BinaryenAddGlobal(codegen.module, counter_name, BinaryenTypeInt32(), true,
+                      BinaryenConst(codegen.module, BinaryenLiteralInt32(0)));
+    BinaryenSetMemory(codegen.module, 1, -1, NULL, NULL, NULL, NULL, NULL, NULL, 0, false, false,
+                      NULL);
+    BinaryenAddMemoryExport(codegen.module, "0", "memory");
+  }
+
+  return counter_name;
+}
+
+static const char* generate_alloc_function(void)
+{
+#define SIZE() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32()))
+#define RESULT() (BinaryenLocalGet(codegen.module, 1, BinaryenTypeInt32()))
+#define END() (BinaryenLocalGet(codegen.module, 2, BinaryenTypeInt32()))
+#define DELTA() (BinaryenLocalGet(codegen.module, 3, BinaryenTypeInt32()))
+#define COUNTER() (BinaryenGlobalGet(codegen.module, counter_name, BinaryenTypeInt32()))
+#define CONSTANT(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt32(_v)))
+
+  const char* name = "alloc";
+  const char* counter_name = generate_memory_and_counter();
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenExpressionRef body_list[] = {
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenLtSInt32(), SIZE(), CONSTANT(0)),
+                 BinaryenUnreachable(codegen.module), NULL),
+
+      BinaryenLocalSet(codegen.module, 1, COUNTER()),
+
+      BinaryenIf(codegen.module, BinaryenUnary(codegen.module, BinaryenEqZInt32(), SIZE()),
+                 BinaryenReturn(codegen.module, RESULT()), NULL),
+
+      BinaryenLocalSet(
+        codegen.module, 2,
+        BinaryenBinary(codegen.module, BinaryenAddInt32(), RESULT(),
+                       BinaryenBinary(codegen.module, BinaryenAndInt32(),
+                                      BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(),
+                                                     CONSTANT(3)),
+                                      CONSTANT(-4)))),
+
+      BinaryenIf(codegen.module, BinaryenBinary(codegen.module, BinaryenLtUInt32(), END(), RESULT()),
+                 BinaryenUnreachable(codegen.module), NULL),
+
+      BinaryenLocalSet(
+        codegen.module, 3,
+        BinaryenBinary(
+          codegen.module, BinaryenSubInt32(),
+          BinaryenBinary(codegen.module, BinaryenAddInt32(),
+                         BinaryenBinary(codegen.module, BinaryenShrUInt32(),
+                                        BinaryenBinary(codegen.module, BinaryenSubInt32(), END(),
+                                                       CONSTANT(1)),
+                                        CONSTANT(16)),
+                         CONSTANT(1)),
+          BinaryenMemorySize(codegen.module, "0", false))),
+
+      BinaryenIf(
+        codegen.module, BinaryenBinary(codegen.module, BinaryenGtSInt32(), DELTA(), CONSTANT(0)),
+        BinaryenIf(codegen.module,
+                   BinaryenBinary(codegen.module, BinaryenEqInt32(),
+                                  BinaryenMemoryGrow(codegen.module, DELTA(), "0", false),
+                                  CONSTANT(-1)),
+                   BinaryenUnreachable(codegen.module), NULL),
+        NULL),
+
+      BinaryenGlobalSet(codegen.module, counter_name, END()),
+
+      RESULT()
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    BinaryenTypeInt32());
+
+    BinaryenType vars_list[] = { BinaryenTypeInt32(), BinaryenTypeInt32(), BinaryenTypeInt32() };
+
+    BinaryenAddFunction(codegen.module, name, BinaryenTypeInt32(), BinaryenTypeInt32(), vars_list,
+                        sizeof(vars_list) / sizeof_ptr(vars_list), body);
+  }
+
+  return name;
+
+#undef SIZE
+#undef RESULT
+#undef END
+#undef DELTA
+#undef COUNTER
+#undef CONSTANT
+}
+
+static const char* generate_alloc_reset_function(void)
+{
+  const char* name = "allocReset";
+  const char* counter_name = generate_memory_and_counter();
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenExpressionRef body = BinaryenGlobalSet(
+      codegen.module, counter_name, BinaryenConst(codegen.module, BinaryenLiteralInt32(0)));
+
+    BinaryenAddFunction(codegen.module, name, BinaryenTypeNone(), BinaryenTypeNone(), NULL, 0,
+                        body);
+  }
+
+  return name;
+}
+
+static const char* generate_write_function(const char* name, BinaryenType type, unsigned int bytes)
+{
+#define PTR() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32()))
+#define VALUE() (BinaryenLocalGet(codegen.module, 1, type))
+
+  generate_memory_and_counter();
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenExpressionRef body_list[] = {
+      BinaryenStore(codegen.module, bytes, 0, 0, PTR(), VALUE(), type, "0"),
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    BinaryenTypeNone());
+
+    BinaryenType params_list[] = { BinaryenTypeInt32(), type };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results = BinaryenTypeNone();
+
+    BinaryenAddFunction(codegen.module, name, params, results, NULL, 0, body);
+  }
+
+  return name;
+
+#undef PTR
+#undef VALUE
+}
+
+static const char* generate_read_function(const char* name, BinaryenType type, unsigned int bytes)
+{
+#define PTR() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32()))
+
+  generate_memory_and_counter();
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenExpressionRef body_list[] = {
+      BinaryenLoad(codegen.module, bytes, false, 0, 0, type, PTR(), "0"),
+    };
+    BinaryenExpressionRef body = BinaryenBlock(codegen.module, NULL, body_list,
+                                               sizeof(body_list) / sizeof_ptr(body_list), type);
+
+    BinaryenType params_list[] = { BinaryenTypeInt32() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { type };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenAddFunction(codegen.module, name, params, results, NULL, 0, body);
+  }
+
+  return name;
+
+#undef PTR
+}
+
 static const char* generate_function_internal(DataType data_type)
 {
   assert(data_type.type == TYPE_FUNCTION_INTERNAL);
@@ -3615,6 +3793,30 @@ static const char* generate_function_internal(DataType data_type)
       generate_string_join_function(array_at(&data_type.function_internal.parameter_types, 0));
   else if (strcmp(name, "string.to_array") == 0)
     function_name = generate_string_to_array_function(*data_type.function_internal.return_type);
+
+  else if (strcmp(name, "alloc") == 0)
+    function_name = generate_alloc_function();
+  else if (strcmp(name, "allocReset") == 0)
+    function_name = generate_alloc_reset_function();
+
+  else if (strcmp(name, "writeInt") == 0)
+    function_name = generate_write_function(name, BinaryenTypeInt32(), 4);
+  else if (strcmp(name, "writeInt8") == 0)
+    function_name = generate_write_function(name, BinaryenTypeInt32(), 1);
+  else if (strcmp(name, "writeInt16") == 0)
+    function_name = generate_write_function(name, BinaryenTypeInt32(), 2);
+  else if (strcmp(name, "writeFloat") == 0)
+    function_name = generate_write_function(name, BinaryenTypeFloat32(), 4);
+
+  else if (strcmp(name, "readInt") == 0)
+    function_name = generate_read_function(name, BinaryenTypeInt32(), 4);
+  else if (strcmp(name, "readInt8") == 0)
+    function_name = generate_read_function(name, BinaryenTypeInt32(), 1);
+  else if (strcmp(name, "readInt16") == 0)
+    function_name = generate_read_function(name, BinaryenTypeInt32(), 2);
+  else if (strcmp(name, "readFloat") == 0)
+    function_name = generate_read_function(name, BinaryenTypeFloat32(), 4);
+
   else
     UNREACHABLE("Unexpected internal function");
 
@@ -5038,7 +5240,9 @@ static BinaryenExpressionRef generate_function_declaration(FuncStmt* statement)
   {
     BinaryenFunctionRef func = BinaryenAddFunction(codegen.module, name, params, results,
                                                    variable_types.elems, variable_types.size, NULL);
-    BinaryenAddFunctionExport(codegen.module, name, name);
+
+    if (codegen.export_functions)
+      BinaryenAddFunctionExport(codegen.module, name, name);
 
     BinaryenExpressionRef body = generate_statements(&statement->body);
     BinaryenFunctionSetBody(func, body);
@@ -5177,7 +5381,9 @@ static void generate_class_body_declaration(ClassStmt* statement, BinaryenHeapTy
     BinaryenExpressionRef body = BinaryenBlock(codegen.module, NULL, initializer_body.elems,
                                                initializer_body.size, statement->ref);
     BinaryenFunctionSetBody(function, body);
-    BinaryenAddFunctionExport(codegen.module, initalizer_name, initalizer_name);
+
+    if (codegen.export_functions)
+      BinaryenAddFunctionExport(codegen.module, initalizer_name, initalizer_name);
 
     codegen.function = previous_function;
     index++;
@@ -5405,6 +5611,7 @@ void cyth_wasm_init(void)
   map_init_sint(&codegen.filenames, 0, 0);
 
   codegen.main_function = "<start>";
+  codegen.export_functions = true;
 }
 
 int cyth_wasm_load_string(const char* filename, const char* string)
@@ -5503,6 +5710,7 @@ int cyth_wasm_load_function_with_name(const char* signature, const char* module_
 int cyth_wasm_compile(int compile, int logging)
 {
   checker_init(codegen.statements_list, codegen.error_callback, codegen.link_callback);
+  checker_init_memory_functions();
   checker_validate();
 
   bool result = !checker_errors();
@@ -5608,6 +5816,11 @@ void cyth_wasm_set_entry_point_name(const char* name)
 {
   if (name && *name)
     codegen.main_function = memory_strdup(name);
+}
+
+void cyth_wasm_set_export_functions(int value)
+{
+  codegen.export_functions = value;
 }
 
 void cyth_wasm_set_error_callback(void (*error_callback)(const char* filename, int start_line,

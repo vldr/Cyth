@@ -19,6 +19,7 @@ void checker_init(ArrayArrayStmt statements_list,
                   void (*link_callback)(const char* ref_filename, int ref_line, int ref_column,
                                         const char* def_filename, int def_line, int def_column,
                                         int length));
+void checker_init_memory_functions(void);
 int checker_errors(void);
 void checker_validate(void);
 ArrayVarStmt checker_global_locals(void);

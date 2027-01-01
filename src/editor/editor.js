@@ -573,8 +573,12 @@ class Editor {
         "alias",
         "string",
         "int",
+        "uint",
+        "long",
+        "ulong",
         "any",
         "float",
+        "double",
         "bool",
         "char",
         "void",
@@ -779,8 +783,12 @@ class Editor {
 
     Module._cyth_wasm_init();
     Module._cyth_wasm_load_function(this.encodeText("void log(int n)"), module);
+    Module._cyth_wasm_load_function(this.encodeText("void log(uint n)"), module);
+    Module._cyth_wasm_load_function(this.encodeText("void log(long n)"), module);
+    Module._cyth_wasm_load_function(this.encodeText("void log(ulong n)"), module);
     Module._cyth_wasm_load_function(this.encodeText("void log(bool n)"), module);
     Module._cyth_wasm_load_function(this.encodeText("void log(float n)"), module);
+    Module._cyth_wasm_load_function(this.encodeText("void log(double n)"), module);
     Module._cyth_wasm_load_function(this.encodeText("void log(char n)"), module);
     Module._cyth_wasm_load_function(this.encodeText("void log(string n)"), module);
     Module._cyth_wasm_load_function(this.encodeText("float random()"), module);

@@ -38,8 +38,12 @@
           },
           "default": [
             "void log(int n)",
+            "void log(uint n)",
+            "void log(long n)",
+            "void log(ulong n)",
             "void log(bool n)",
             "void log(float n)",
+            "void log(double n)",
             "void log(char n)",
             "void log(string n)"
           ],

@@ -1,4 +1,4 @@
-any Thing = int | float | char | bool | void() | int(int) | void(Object)
+any Thing = int | float | char | bool | void() | ulong(int) | void(Object)
 
 Thing a = 10
 log((int)a)
@@ -42,7 +42,7 @@ a = Object().test
 # test2
 
 a = 10.hash
-log(((int(int))a)(10))
+log(((ulong(int))a)(10))
 
 # 10
 

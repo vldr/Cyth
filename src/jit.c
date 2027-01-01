@@ -86,7 +86,11 @@ struct _CY_VM
   Function string_equals;
   Function string_bool_cast;
   Function string_int_cast;
+  Function string_uint_cast;
+  Function string_long_cast;
+  Function string_ulong_cast;
   Function string_float_cast;
+  Function string_double_cast;
   Function string_char_cast;
 
   int error;
@@ -150,6 +154,7 @@ static void panic(CyVM* vm, const char* what, uintptr_t pc, uintptr_t fp)
          insn = DLIST_NEXT(MIR_insn_t, insn))
     {
       const uintptr_t ptr = base + offset;
+
       if (pc >= ptr && pc < ptr + insn->size)
       {
         if (insn->location.function && insn->location.line && insn->location.column)
@@ -368,10 +373,80 @@ static CyString* string_int_cast(int n)
   return result;
 }
 
-static CyString* string_float_cast(float n)
+static CyString* string_uint_cast(unsigned int u)
+{
+  unsigned char data[24];
+  int index = ftoa_format_base10(data, sizeof(data), u);
+
+  int length = sizeof(data) - index;
+  uintptr_t size = sizeof(CyString) + length + 1;
+
+  CyString* result = GC_malloc_atomic(size);
+  result->length = length;
+  result->data[length] = '\0';
+  memcpy(result->data, data + index, length);
+
+  return result;
+}
+
+static CyString* string_long_cast(int64_t n)
+{
+  uint64_t u = n;
+  if (n < 0)
+    u = -u;
+
+  unsigned char data[64];
+  int index = ftoa_format_base10(data, sizeof(data), u);
+  if (n < 0)
+    data[--index] = '-';
+
+  int length = sizeof(data) - index;
+  uintptr_t size = sizeof(CyString) + length + 1;
+
+  CyString* result = GC_malloc_atomic(size);
+  result->length = length;
+  result->data[length] = '\0';
+  memcpy(result->data, data + index, length);
+
+  return result;
+}
+
+static CyString* string_ulong_cast(uint64_t n)
+{
+  unsigned char data[64];
+  int index = ftoa_format_base10(data, sizeof(data), n);
+
+  int length = sizeof(data) - index;
+  uintptr_t size = sizeof(CyString) + length + 1;
+
+  CyString* result = GC_malloc_atomic(size);
+  result->length = length;
+  result->data[length] = '\0';
+  memcpy(result->data, data + index, length);
+
+  return result;
+}
+
+static CyString* string_double_cast(double n)
 {
   unsigned char data[512];
-  int length = ftoa(data, sizeof(data), n);
+  int length = ftoa(data, sizeof(data), 64, n);
+  uintptr_t size = sizeof(CyString) + length + 1;
+
+  CyString* result = GC_malloc_atomic(size);
+  result->length = length;
+  result->data[length] = '\0';
+  memcpy(result->data, data, length);
+
+  return result;
+}
+
+static CyString* string_float_cast(float n)
+{
+  const int bits = ((n < 0 ? -n : n) < 16777216) ? 32 : 64;
+
+  unsigned char data[512];
+  int length = ftoa(data, sizeof(data), bits, n);
   uintptr_t size = sizeof(CyString) + length + 1;
 
   CyString* result = GC_malloc_atomic(size);
@@ -403,17 +478,6 @@ static CyString* string_bool_cast(bool n)
   return n ? (CyString*)&true_string : (CyString*)&false_string;
 }
 
-static MIR_insn_code_t data_type_to_mov_type(DataType data_type)
-{
-  switch (data_type.type)
-  {
-  case TYPE_FLOAT:
-    return MIR_FMOV;
-  default:
-    return MIR_MOV;
-  }
-}
-
 static bool data_type_is_pointer(DataType data_type)
 {
   switch (data_type.type)
@@ -429,10 +493,14 @@ static bool data_type_is_pointer(DataType data_type)
   case TYPE_FUNCTION_INTERNAL:
   case TYPE_FUNCTION_POINTER:
   case TYPE_NULL:
+  case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
   case TYPE_FLOAT:
+  case TYPE_DOUBLE:
   case TYPE_BOOL:
   case TYPE_CHAR:
-  case TYPE_INTEGER:
     return false;
   case TYPE_ANY:
   case TYPE_STRING:
@@ -464,12 +532,17 @@ static MIR_type_t data_type_to_mir_type(DataType data_type)
   case TYPE_BOOL:
   case TYPE_CHAR:
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
   case TYPE_STRING:
   case TYPE_OBJECT:
   case TYPE_ARRAY:
     return MIR_T_I64;
   case TYPE_FLOAT:
     return MIR_T_F;
+  case TYPE_DOUBLE:
+    return MIR_T_D;
   }
 
   UNREACHABLE("Unhandled data type");
@@ -501,8 +574,16 @@ static MIR_type_t data_type_to_sized_mir_type(DataType data_type)
     return MIR_T_U8;
   case TYPE_INTEGER:
     return MIR_T_I32;
+  case TYPE_UNSIGNED_INTEGER:
+    return MIR_T_U32;
+  case TYPE_LONG:
+    return MIR_T_I64;
+  case TYPE_UNSIGNED_LONG:
+    return MIR_T_U64;
   case TYPE_FLOAT:
     return MIR_T_F;
+  case TYPE_DOUBLE:
+    return MIR_T_D;
   }
 
   UNREACHABLE("Unhandled data type");
@@ -514,6 +595,8 @@ static MIR_type_t sized_mir_type_to_mir_type(MIR_type_t type)
   {
   case MIR_T_F:
     return MIR_T_F;
+  case MIR_T_D:
+    return MIR_T_D;
   default:
     return MIR_T_I64;
   }
@@ -527,11 +610,18 @@ static MIR_insn_code_t sized_mir_type_to_mov_type(MIR_type_t type)
   {
   case MIR_T_F:
     return MIR_FMOV;
+  case MIR_T_D:
+    return MIR_DMOV;
   default:
     return MIR_MOV;
   }
 
   UNREACHABLE("Unexpected mir type");
+}
+
+static MIR_insn_code_t data_type_to_mov_type(DataType data_type)
+{
+  return sized_mir_type_to_mov_type(data_type_to_sized_mir_type(data_type));
 }
 
 static const char* data_type_to_sized_mir_type_string(CyVM* vm, const char* prefix,
@@ -766,11 +856,17 @@ static Function generate_function_wrapper(CyVM* vm, MIR_func_t func, bool use_po
       return_value = _MIR_new_temp_reg(vm->ctx, sized_mir_type_to_mir_type(*func->res_types),
                                        vm->function->u.func);
 
+      MIR_op_t return_op;
+      if (*func->res_types == MIR_T_F)
+        return_op = MIR_new_float_op(vm->ctx, 0.0);
+      else if (*func->res_types == MIR_T_D)
+        return_op = MIR_new_double_op(vm->ctx, 0.0);
+      else
+        return_op = MIR_new_int_op(vm->ctx, 0);
+
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, sized_mir_type_to_mov_type(*func->res_types),
-                                   MIR_new_reg_op(vm->ctx, return_value),
-                                   *func->res_types == MIR_T_F ? MIR_new_float_op(vm->ctx, 0.0)
-                                                               : MIR_new_int_op(vm->ctx, 0)));
+                                   MIR_new_reg_op(vm->ctx, return_value), return_op));
     }
 
     MIR_label_t exit_label = MIR_new_label(vm->ctx);
@@ -1769,9 +1865,55 @@ static Function* generate_int_hash_function(CyVM* vm)
   Function* function = map_get_function(&vm->functions, name);
   if (!function)
   {
-    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_INTEGER));
+    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_UNSIGNED_LONG));
     MIR_var_t params[] = {
       { .name = "input", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_INTEGER)) },
+    };
+
+    MIR_item_t previous_function = vm->function;
+    MIR_func_t previous_func = MIR_get_curr_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, NULL);
+
+    function = ALLOC(Function);
+    function->proto =
+      MIR_new_proto_arr(vm->ctx, memory_sprintf("%s.proto", name), return_type != MIR_T_UNDEF,
+                        &return_type, sizeof(params) / sizeof_ptr(params), params);
+    function->func = MIR_new_func_arr(vm->ctx, name, return_type != MIR_T_UNDEF, &return_type,
+                                      sizeof(params) / sizeof_ptr(params), params);
+
+    vm->function = function->func;
+
+    MIR_reg_t input = MIR_reg(vm->ctx, "input", vm->function->u.func);
+
+    {
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UEXT32, MIR_new_reg_op(vm->ctx, input),
+                                   MIR_new_reg_op(vm->ctx, input)));
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_ret_insn(vm->ctx, 1, MIR_new_reg_op(vm->ctx, input)));
+    }
+
+    map_put_function(&vm->functions, name, function);
+
+    MIR_finish_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, previous_func);
+    vm->function = previous_function;
+  }
+
+  return function;
+}
+
+static Function* generate_long_hash_function(CyVM* vm)
+{
+  const char* name = "long.hash";
+
+  Function* function = map_get_function(&vm->functions, name);
+  if (!function)
+  {
+    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_UNSIGNED_LONG));
+    MIR_var_t params[] = {
+      { .name = "input", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_LONG)) },
     };
 
     MIR_item_t previous_function = vm->function;
@@ -1807,7 +1949,7 @@ static Function* generate_int_hash_function(CyVM* vm)
 static void generate_float_hash_intrinsic(CyVM* vm, MIR_reg_t dest, MIR_reg_t argument)
 {
   MIR_append_insn(vm->ctx, vm->function,
-                  MIR_new_insn(vm->ctx, MIR_F2U, MIR_new_reg_op(vm->ctx, dest),
+                  MIR_new_insn(vm->ctx, MIR_BITCAST_F2I, MIR_new_reg_op(vm->ctx, dest),
                                MIR_new_reg_op(vm->ctx, argument)));
 }
 
@@ -1818,7 +1960,7 @@ static Function* generate_float_hash_function(CyVM* vm)
   Function* function = map_get_function(&vm->functions, name);
   if (!function)
   {
-    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_INTEGER));
+    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_UNSIGNED_LONG));
     MIR_var_t params[] = {
       { .name = "input", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_FLOAT)) },
     };
@@ -1841,6 +1983,58 @@ static Function* generate_float_hash_function(CyVM* vm)
 
     {
       generate_float_hash_intrinsic(vm, result, input);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_ret_insn(vm->ctx, 1, MIR_new_reg_op(vm->ctx, result)));
+    }
+
+    map_put_function(&vm->functions, name, function);
+
+    MIR_finish_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, previous_func);
+    vm->function = previous_function;
+  }
+
+  return function;
+}
+
+static void generate_double_hash_intrinsic(CyVM* vm, MIR_reg_t dest, MIR_reg_t argument)
+{
+  MIR_append_insn(vm->ctx, vm->function,
+                  MIR_new_insn(vm->ctx, MIR_BITCAST_D2I, MIR_new_reg_op(vm->ctx, dest),
+                               MIR_new_reg_op(vm->ctx, argument)));
+}
+
+static Function* generate_double_hash_function(CyVM* vm)
+{
+  const char* name = "double.hash";
+
+  Function* function = map_get_function(&vm->functions, name);
+  if (!function)
+  {
+    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_UNSIGNED_LONG));
+    MIR_var_t params[] = {
+      { .name = "input", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_DOUBLE)) },
+    };
+
+    MIR_item_t previous_function = vm->function;
+    MIR_func_t previous_func = MIR_get_curr_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, NULL);
+
+    function = ALLOC(Function);
+    function->proto =
+      MIR_new_proto_arr(vm->ctx, memory_sprintf("%s.proto", name), return_type != MIR_T_UNDEF,
+                        &return_type, sizeof(params) / sizeof_ptr(params), params);
+    function->func = MIR_new_func_arr(vm->ctx, name, return_type != MIR_T_UNDEF, &return_type,
+                                      sizeof(params) / sizeof_ptr(params), params);
+
+    vm->function = function->func;
+
+    MIR_reg_t input = MIR_reg(vm->ctx, "input", vm->function->u.func);
+    MIR_reg_t result = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
+
+    {
+      generate_double_hash_intrinsic(vm, result, input);
 
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_ret_insn(vm->ctx, 1, MIR_new_reg_op(vm->ctx, result)));
@@ -1892,6 +2086,57 @@ static Function* generate_float_sqrt_function(CyVM* vm)
 
     {
       generate_float_sqrt_intrinsic(vm, input, input);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_ret_insn(vm->ctx, 1, MIR_new_reg_op(vm->ctx, input)));
+    }
+
+    map_put_function(&vm->functions, name, function);
+
+    MIR_finish_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, previous_func);
+    vm->function = previous_function;
+  }
+
+  return function;
+}
+
+static void generate_double_sqrt_intrinsic(CyVM* vm, MIR_reg_t dest, MIR_reg_t argument)
+{
+  MIR_append_insn(vm->ctx, vm->function,
+                  MIR_new_insn(vm->ctx, MIR_DSQRT, MIR_new_reg_op(vm->ctx, dest),
+                               MIR_new_reg_op(vm->ctx, argument)));
+}
+
+static Function* generate_double_sqrt_function(CyVM* vm)
+{
+  const char* name = "double.sqrt";
+
+  Function* function = map_get_function(&vm->functions, name);
+  if (!function)
+  {
+    MIR_type_t return_type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_DOUBLE));
+    MIR_var_t params[] = {
+      { .name = "input", .size = 0, .type = data_type_to_sized_mir_type(DATA_TYPE(TYPE_DOUBLE)) },
+    };
+
+    MIR_item_t previous_function = vm->function;
+    MIR_func_t previous_func = MIR_get_curr_func(vm->ctx);
+    MIR_set_curr_func(vm->ctx, NULL);
+
+    function = ALLOC(Function);
+    function->proto =
+      MIR_new_proto_arr(vm->ctx, memory_sprintf("%s.proto", name), return_type != MIR_T_UNDEF,
+                        &return_type, sizeof(params) / sizeof_ptr(params), params);
+    function->func = MIR_new_func_arr(vm->ctx, name, return_type != MIR_T_UNDEF, &return_type,
+                                      sizeof(params) / sizeof_ptr(params), params);
+
+    vm->function = function->func;
+
+    MIR_reg_t input = MIR_reg(vm->ctx, "input", vm->function->u.func);
+
+    {
+      generate_double_sqrt_intrinsic(vm, input, input);
 
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_ret_insn(vm->ctx, 1, MIR_new_reg_op(vm->ctx, input)));
@@ -1965,14 +2210,13 @@ static Function* generate_panic_function(CyVM* vm)
   return function;
 }
 
-static int string_hash(CyString* n)
+static uint64_t string_hash(CyString* n)
 {
-  uint32_t hash = 0x811c9dc5;
-
+  uint64_t hash = 14695981039346656037ULL;
   for (int i = 0; i < n->length; i++)
   {
-    hash ^= n->data[i];
-    hash *= 0x01000193;
+    hash ^= (unsigned char)n->data[i];
+    hash *= 1099511628211ULL;
   }
 
   return hash;
@@ -2470,6 +2714,9 @@ static void generate_default_initialization(CyVM* vm, MIR_reg_t dest, DataType d
   case TYPE_ANY:
   case TYPE_FUNCTION_POINTER:
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
   case TYPE_CHAR:
   case TYPE_BOOL:
   case TYPE_NULL:
@@ -2482,6 +2729,11 @@ static void generate_default_initialization(CyVM* vm, MIR_reg_t dest, DataType d
     MIR_append_insn(vm->ctx, vm->function,
                     MIR_new_insn(vm->ctx, data_type_to_mov_type(data_type),
                                  MIR_new_reg_op(vm->ctx, dest), MIR_new_float_op(vm->ctx, 0.0)));
+    return;
+  case TYPE_DOUBLE:
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, data_type_to_mov_type(data_type),
+                                 MIR_new_reg_op(vm->ctx, dest), MIR_new_double_op(vm->ctx, 0.0)));
     return;
   case TYPE_STRING:
     generate_string_literal_expression(vm, MIR_new_reg_op(vm->ctx, dest), "", 0);
@@ -2507,7 +2759,24 @@ static bool generate_function_internal_intrinsic(CyVM* vm, MIR_reg_t dest, CallE
 
     return true;
   }
+  else if (strcmp(name, "double.sqrt") == 0)
+  {
+    generate_expression(vm, dest, array_at(&expression->arguments, 0));
+    generate_double_sqrt_intrinsic(vm, dest, dest);
+
+    return true;
+  }
   else if (strcmp(name, "int.hash") == 0)
+  {
+    generate_expression(vm, dest, array_at(&expression->arguments, 0));
+
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_UEXT32, MIR_new_reg_op(vm->ctx, dest),
+                                 MIR_new_reg_op(vm->ctx, dest)));
+
+    return true;
+  }
+  else if (strcmp(name, "long.hash") == 0)
   {
     generate_expression(vm, dest, array_at(&expression->arguments, 0));
 
@@ -2521,7 +2790,14 @@ static bool generate_function_internal_intrinsic(CyVM* vm, MIR_reg_t dest, CallE
 
     return true;
   }
+  else if (strcmp(name, "double.hash") == 0)
+  {
+    MIR_reg_t argument = _MIR_new_temp_reg(vm->ctx, MIR_T_D, vm->function->u.func);
+    generate_expression(vm, argument, array_at(&expression->arguments, 0));
+    generate_double_hash_intrinsic(vm, dest, argument);
 
+    return true;
+  }
   else if (strcmp(name, "array.begin") == 0 || strcmp(name, "string.begin") == 0)
   {
     generate_begin_intrinsic(vm, dest);
@@ -2656,10 +2932,16 @@ static Function* generate_function_internal(CyVM* vm, DataType data_type)
 
   else if (strcmp(name, "int.hash") == 0)
     return generate_int_hash_function(vm);
+  else if (strcmp(name, "long.hash") == 0)
+    return generate_long_hash_function(vm);
   else if (strcmp(name, "float.hash") == 0)
     return generate_float_hash_function(vm);
   else if (strcmp(name, "float.sqrt") == 0)
     return generate_float_sqrt_function(vm);
+  else if (strcmp(name, "double.hash") == 0)
+    return generate_double_hash_function(vm);
+  else if (strcmp(name, "double.sqrt") == 0)
+    return generate_double_sqrt_function(vm);
 
   else if (strcmp(name, "string.hash") == 0)
     return generate_imported_function_internal(vm, data_type, (uintptr_t)string_hash);
@@ -2745,6 +3027,9 @@ static void generate_literal_expression(CyVM* vm, MIR_reg_t dest, LiteralExpr* e
   switch (expression->data_type.type)
   {
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
   case TYPE_CHAR:
     MIR_append_insn(vm->ctx, vm->function,
                     MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->data_type),
@@ -2756,6 +3041,12 @@ static void generate_literal_expression(CyVM* vm, MIR_reg_t dest, LiteralExpr* e
                     MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->data_type),
                                  MIR_new_reg_op(vm->ctx, dest),
                                  MIR_new_float_op(vm->ctx, expression->floating)));
+    return;
+  case TYPE_DOUBLE:
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->data_type),
+                                 MIR_new_reg_op(vm->ctx, dest),
+                                 MIR_new_double_op(vm->ctx, expression->floating)));
     return;
   case TYPE_BOOL:
     MIR_append_insn(vm->ctx, vm->function,
@@ -2825,10 +3116,15 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
   switch (expression->op.type)
   {
   case TOKEN_PLUS:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = MIR_ADDS;
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_ADD;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FADD;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DADD;
     else if (data_type.type == TYPE_STRING)
     {
       ArrayExpr strings;
@@ -2892,10 +3188,15 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
 
     break;
   case TOKEN_MINUS:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = MIR_SUBS;
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_SUB;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FSUB;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DSUB;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -2906,10 +3207,15 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
 
     break;
   case TOKEN_STAR:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = MIR_MULS;
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_MUL;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FMUL;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DMUL;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -2922,8 +3228,16 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
   case TOKEN_SLASH:
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
       op = MIR_DIVS;
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = MIR_UDIVS;
+    else if (data_type.type == TYPE_LONG)
+      op = MIR_DIV;
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_UDIV;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FDIV;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DDIV;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -2940,25 +3254,75 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
   case TOKEN_CARET:
   case TOKEN_LESS_LESS:
   case TOKEN_GREATER_GREATER: {
+    op = MIR_INVALID_INSN;
+
     switch (expression->op.type)
     {
     case TOKEN_PERCENT:
-      op = MIR_MODS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_MODS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_UMODS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_MOD;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_UMOD;
+
       break;
     case TOKEN_AMPERSAND:
-      op = MIR_ANDS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_ANDS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_ANDS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_AND;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_AND;
+
       break;
     case TOKEN_PIPE:
-      op = MIR_ORS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_ORS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_ORS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_OR;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_OR;
+
       break;
     case TOKEN_CARET:
-      op = MIR_XORS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_XORS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_XORS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_XOR;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_XOR;
+
       break;
     case TOKEN_LESS_LESS:
-      op = MIR_LSHS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_LSHS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_LSHS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_LSH;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_LSH;
+
       break;
     case TOKEN_GREATER_GREATER:
-      op = MIR_URSHS;
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = MIR_RSHS;
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = MIR_URSHS;
+      else if (data_type.type == TYPE_LONG)
+        op = MIR_RSH;
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = MIR_URSH;
+
       break;
     default:
       UNREACHABLE("Unknown operator");
@@ -2969,18 +3333,24 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
       generate_binary_expression_function_call(vm, dest, expression, left, right);
       return;
     }
-    else if (data_type.type != TYPE_INTEGER && data_type.type != TYPE_CHAR)
+    else if (op == MIR_INVALID_INSN)
+    {
       UNREACHABLE("Unsupported binary type for %, &, |, ^, <<, >>");
+    }
 
     break;
   }
 
   case TOKEN_EQUAL_EQUAL:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
-        data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_BOOL || data_type.type == TYPE_CHAR)
       op = MIR_EQS;
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_EQ;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FEQ;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DEQ;
     else if (data_type.type == TYPE_STRING)
     {
       MIR_append_insn(
@@ -3008,11 +3378,15 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
     break;
 
   case TOKEN_BANG_EQUAL:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
-        data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_BOOL || data_type.type == TYPE_CHAR)
       op = MIR_NES;
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_NE;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FNE;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DNE;
     else if (data_type.type == TYPE_STRING)
     {
       MIR_append_insn(
@@ -3046,8 +3420,16 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = MIR_LES;
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = MIR_ULES;
+    else if (data_type.type == TYPE_LONG)
+      op = MIR_LE;
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_ULE;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FLE;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DLE;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -3062,8 +3444,16 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = MIR_GES;
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = MIR_UGES;
+    else if (data_type.type == TYPE_LONG)
+      op = MIR_GE;
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_UGE;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FGE;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DGE;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -3078,8 +3468,16 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = MIR_LTS;
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = MIR_ULTS;
+    else if (data_type.type == TYPE_LONG)
+      op = MIR_LT;
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_ULT;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FLT;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DLT;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -3094,8 +3492,16 @@ static void generate_binary_expression(CyVM* vm, MIR_reg_t dest, BinaryExpr* exp
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = MIR_GTS;
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = MIR_UGTS;
+    else if (data_type.type == TYPE_LONG)
+      op = MIR_GT;
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = MIR_UGT;
     else if (data_type.type == TYPE_FLOAT)
       op = MIR_FGT;
+    else if (data_type.type == TYPE_DOUBLE)
+      op = MIR_DGT;
     else if (data_type.type == TYPE_OBJECT)
     {
       generate_binary_expression_function_call(vm, dest, expression, left, right);
@@ -3209,7 +3615,8 @@ static void generate_unary_expression(CyVM* vm, MIR_reg_t dest, UnaryExpr* expre
   switch (expression->op.type)
   {
   case TOKEN_TILDE:
-    if (expression->data_type.type == TYPE_INTEGER)
+    if (expression->data_type.type == TYPE_INTEGER ||
+        expression->data_type.type == TYPE_UNSIGNED_INTEGER)
     {
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_XORS, MIR_new_reg_op(vm->ctx, dest),
@@ -3217,14 +3624,32 @@ static void generate_unary_expression(CyVM* vm, MIR_reg_t dest, UnaryExpr* expre
                                    MIR_new_int_op(vm->ctx, 0xFFFFFFFF)));
       break;
     }
+    else if (expression->data_type.type == TYPE_LONG ||
+             expression->data_type.type == TYPE_UNSIGNED_LONG)
+    {
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_XOR, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_int_op(vm->ctx, 0xFFFFFFFFFFFFFFFF)));
+      break;
+    }
     else
       UNREACHABLE("Unsupported unary type for ~");
 
   case TOKEN_MINUS:
-    if (expression->data_type.type == TYPE_INTEGER)
+    if (expression->data_type.type == TYPE_INTEGER ||
+        expression->data_type.type == TYPE_UNSIGNED_INTEGER)
     {
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_NEGS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      break;
+    }
+    else if (expression->data_type.type == TYPE_LONG ||
+             expression->data_type.type == TYPE_UNSIGNED_LONG)
+    {
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_NEG, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr)));
       break;
     }
@@ -3232,6 +3657,13 @@ static void generate_unary_expression(CyVM* vm, MIR_reg_t dest, UnaryExpr* expre
     {
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_FNEG, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      break;
+    }
+    else if (expression->data_type.type == TYPE_DOUBLE)
+    {
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_DNEG, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr)));
       break;
     }
@@ -3828,6 +4260,13 @@ static void generate_string_cast(CyVM* vm, Token token, MIR_reg_t dest, MIR_reg_
                         MIR_new_ref_op(vm->ctx, vm->string_bool_cast.func),
                         MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
     return;
+  case TYPE_CHAR:
+    MIR_append_insn(
+      vm->ctx, vm->function,
+      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_char_cast.proto),
+                        MIR_new_ref_op(vm->ctx, vm->string_char_cast.func),
+                        MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+    return;
   case TYPE_FLOAT:
     MIR_append_insn(
       vm->ctx, vm->function,
@@ -3842,14 +4281,34 @@ static void generate_string_cast(CyVM* vm, Token token, MIR_reg_t dest, MIR_reg_
                         MIR_new_ref_op(vm->ctx, vm->string_int_cast.func),
                         MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
     return;
-  case TYPE_CHAR:
+  case TYPE_UNSIGNED_INTEGER:
     MIR_append_insn(
       vm->ctx, vm->function,
-      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_char_cast.proto),
-                        MIR_new_ref_op(vm->ctx, vm->string_char_cast.func),
+      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_uint_cast.proto),
+                        MIR_new_ref_op(vm->ctx, vm->string_uint_cast.func),
                         MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
     return;
-
+  case TYPE_LONG:
+    MIR_append_insn(
+      vm->ctx, vm->function,
+      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_long_cast.proto),
+                        MIR_new_ref_op(vm->ctx, vm->string_long_cast.func),
+                        MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+    return;
+  case TYPE_UNSIGNED_LONG:
+    MIR_append_insn(
+      vm->ctx, vm->function,
+      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_ulong_cast.proto),
+                        MIR_new_ref_op(vm->ctx, vm->string_ulong_cast.func),
+                        MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+    return;
+  case TYPE_DOUBLE:
+    MIR_append_insn(
+      vm->ctx, vm->function,
+      MIR_new_call_insn(vm->ctx, 4, MIR_new_ref_op(vm->ctx, vm->string_double_cast.proto),
+                        MIR_new_ref_op(vm->ctx, vm->string_double_cast.func),
+                        MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+    return;
   case TYPE_STRING:
     MIR_append_insn(vm->ctx, vm->function,
                     MIR_new_insn(vm->ctx, data_type_to_mov_type(data_type),
@@ -3955,7 +4414,7 @@ static void generate_any_to_type_cast(CyVM* vm, MIR_reg_t dest, MIR_reg_t expr, 
                                MIR_new_int_op(vm->ctx, 0xFFFFFFFFFFFFUL)));
 
   MIR_append_insn(vm->ctx, vm->function,
-                  MIR_new_insn(vm->ctx, to_data_type.type == TYPE_FLOAT ? MIR_U2F : MIR_MOV,
+                  MIR_new_insn(vm->ctx, to_data_type.type == TYPE_FLOAT ? MIR_BITCAST_I2F : MIR_MOV,
                                MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
 }
 
@@ -3965,9 +4424,9 @@ static void generate_type_to_any_cast(CyVM* vm, MIR_reg_t dest, MIR_reg_t expr, 
   if (from_data_type.type == TYPE_FLOAT)
   {
     MIR_reg_t bits = _MIR_new_temp_reg(vm->ctx, MIR_T_I64, vm->function->u.func);
-    MIR_append_insn(
-      vm->ctx, vm->function,
-      MIR_new_insn(vm->ctx, MIR_F2U, MIR_new_reg_op(vm->ctx, bits), MIR_new_reg_op(vm->ctx, expr)));
+    MIR_append_insn(vm->ctx, vm->function,
+                    MIR_new_insn(vm->ctx, MIR_BITCAST_F2I, MIR_new_reg_op(vm->ctx, bits),
+                                 MIR_new_reg_op(vm->ctx, expr)));
 
     expr = bits;
   }
@@ -4026,30 +4485,17 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
     }
   }
 
-  if (expression->to_data_type.type == TYPE_FLOAT &&
-      expression->from_data_type.type == TYPE_INTEGER)
-  {
-    if (expression->expr->type == EXPR_LITERAL)
-    {
-      MIR_append_insn(
-        vm->ctx, vm->function,
-        MIR_new_insn(vm->ctx, MIR_FMOV, MIR_new_reg_op(vm->ctx, dest),
-                     MIR_new_float_op(vm->ctx, (float)expression->expr->literal.integer)));
-      return;
-    }
-
-    MIR_append_insn(vm->ctx, vm->function,
-                    MIR_new_insn(vm->ctx, MIR_I2FS, MIR_new_reg_op(vm->ctx, dest),
-                                 MIR_new_reg_op(vm->ctx, expr)));
-    return;
-  }
-  else if (expression->to_data_type.type == TYPE_STRING)
+  if (expression->to_data_type.type == TYPE_STRING)
   {
     switch (expression->from_data_type.type)
     {
     case TYPE_BOOL:
     case TYPE_FLOAT:
+    case TYPE_DOUBLE:
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
     case TYPE_CHAR:
     case TYPE_ARRAY:
     case TYPE_OBJECT:
@@ -4106,9 +4552,73 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
                       MIR_new_insn(vm->ctx, MIR_I2FS, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr)));
       return;
+
+    case TYPE_UNSIGNED_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UI2FS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UI2F, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_I2F, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_DOUBLE:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2F, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
     case TYPE_ANY:
       generate_any_to_type_cast(vm, dest, expr, expression->from_data_type.any,
                                 expression->to_data_type, expression->type.token);
+      return;
+
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_DOUBLE)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_BOOL:
+    case TYPE_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_I2DS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UI2DS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UI2D, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_I2D, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_FLOAT:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_F2D, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
       return;
 
     default:
@@ -4120,8 +4630,15 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
     switch (expression->from_data_type.type)
     {
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_ANDS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr), MIR_new_int_op(vm->ctx, 0xFF)));
+      return;
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_AND, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr), MIR_new_int_op(vm->ctx, 0xFF)));
       return;
     case TYPE_ANY:
@@ -4137,6 +4654,14 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
   {
     switch (expression->from_data_type.type)
     {
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_EXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
     case TYPE_CHAR:
     case TYPE_BOOL:
       MIR_append_insn(vm->ctx, vm->function,
@@ -4148,10 +4673,186 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
                       MIR_new_insn(vm->ctx, MIR_F2IS, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr)));
       return;
+    case TYPE_DOUBLE:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2IS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
     case TYPE_ANY:
       generate_any_to_type_cast(vm, dest, expr, expression->from_data_type.any,
                                 expression->to_data_type, expression->type.token);
       return;
+
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_UNSIGNED_INTEGER)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UEXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->to_data_type),
+                                   MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_FLOAT:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_F2UIS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_DOUBLE:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2UIS, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_ANY:
+      generate_any_to_type_cast(vm, dest, expr, expression->from_data_type.any,
+                                expression->to_data_type, expression->type.token);
+      return;
+
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_LONG)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_EXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UEXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->to_data_type),
+                                   MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_FLOAT:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_F2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_DOUBLE:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_UNSIGNED_LONG)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_EXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_UNSIGNED_INTEGER:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_UEXT32, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_LONG:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, data_type_to_mov_type(expression->to_data_type),
+                                   MIR_new_reg_op(vm->ctx, dest), MIR_new_reg_op(vm->ctx, expr)));
+      return;
+
+    case TYPE_FLOAT: {
+      MIR_label_t large_label = MIR_new_label(vm->ctx);
+      MIR_label_t done_label = MIR_new_label(vm->ctx);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_FBGE, MIR_new_label_op(vm->ctx, large_label),
+                                   MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_float_op(vm->ctx, 9223372036854775808.0f)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_F2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_JMP, MIR_new_label_op(vm->ctx, done_label)));
+
+      MIR_append_insn(vm->ctx, vm->function, large_label);
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_FSUB, MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_float_op(vm->ctx, 9223372036854775808.0f)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_F2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_OR, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_uint_op(vm->ctx, 1ULL << 63)));
+
+      MIR_append_insn(vm->ctx, vm->function, done_label);
+      return;
+    }
+
+    case TYPE_DOUBLE: {
+      MIR_label_t large_label = MIR_new_label(vm->ctx);
+      MIR_label_t done_label = MIR_new_label(vm->ctx);
+
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_DBGE, MIR_new_label_op(vm->ctx, large_label),
+                                   MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_double_op(vm->ctx, 9223372036854775808.0)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_JMP, MIR_new_label_op(vm->ctx, done_label)));
+
+      MIR_append_insn(vm->ctx, vm->function, large_label);
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_DSUB, MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_reg_op(vm->ctx, expr),
+                                   MIR_new_double_op(vm->ctx, 9223372036854775808.0)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_D2I, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr)));
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_OR, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_uint_op(vm->ctx, 1ULL << 63)));
+
+      MIR_append_insn(vm->ctx, vm->function, done_label);
+      return;
+    }
 
     default:
       break;
@@ -4167,9 +4868,22 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
                                    MIR_new_reg_op(vm->ctx, expr), MIR_new_float_op(vm->ctx, 0.0f)));
 
       return;
+    case TYPE_DOUBLE:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_DNE, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr), MIR_new_double_op(vm->ctx, 0.0)));
+
+      return;
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
       MIR_append_insn(vm->ctx, vm->function,
                       MIR_new_insn(vm->ctx, MIR_NES, MIR_new_reg_op(vm->ctx, dest),
+                                   MIR_new_reg_op(vm->ctx, expr), MIR_new_int_op(vm->ctx, 0)));
+      return;
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      MIR_append_insn(vm->ctx, vm->function,
+                      MIR_new_insn(vm->ctx, MIR_NE, MIR_new_reg_op(vm->ctx, dest),
                                    MIR_new_reg_op(vm->ctx, expr), MIR_new_int_op(vm->ctx, 0)));
       return;
     case TYPE_STRING:
@@ -4210,6 +4924,7 @@ static void generate_cast_expression(CyVM* vm, MIR_reg_t dest, CastExpr* express
     case TYPE_BOOL:
     case TYPE_CHAR:
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
     case TYPE_FLOAT:
     case TYPE_STRING:
     case TYPE_ARRAY:
@@ -5075,7 +5790,8 @@ static void generate_match_statement(CyVM* vm, MatchStmt* statement)
                                      MIR_new_int_op(vm->ctx, 0xFFFFFFFFFFFFUL)));
 
         MIR_append_insn(vm->ctx, vm->function,
-                        MIR_new_insn(vm->ctx, data_type.type == TYPE_FLOAT ? MIR_U2F : MIR_MOV,
+                        MIR_new_insn(vm->ctx,
+                                     data_type.type == TYPE_FLOAT ? MIR_BITCAST_I2F : MIR_MOV,
                                      MIR_new_reg_op(vm->ctx, variable_statement->reg),
                                      MIR_new_reg_op(vm->ctx, expr)));
 
@@ -5656,104 +6372,164 @@ CyVM* cyth_init(void)
   vm->thunk_size = MIR_new_import(vm->ctx, "thunk_size");
   array_init(&vm->statements_list);
 
-  MIR_load_external(vm->ctx, "panic", (uintptr_t)panic);
-  vm->panic.proto = MIR_new_proto_arr(vm->ctx, "panic.proto", 0, NULL, 4,
-                                      (MIR_var_t[]){
-                                        { .name = "vm", .size = 0, .type = MIR_T_I64 },
-                                        { .name = "what", .size = 0, .type = MIR_T_I64 },
-                                        { .name = "pc", .size = 0, .type = MIR_T_I64 },
-                                        { .name = "fp", .size = 0, .type = MIR_T_I64 },
-                                      });
-  vm->panic.func = MIR_new_import(vm->ctx, "panic");
-
-  MIR_load_external(vm->ctx, "push_jmp", (uintptr_t)push_jmp);
-  vm->push_jmp.proto =
-    MIR_new_proto_arr(vm->ctx, "push_jmp.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
-                      (MIR_var_t[]){
-                        { .name = "vm", .size = 0, .type = MIR_T_I64 },
-                        { .name = "new", .size = 0, .type = MIR_T_I64 },
-                      });
-  vm->push_jmp.func = MIR_new_import(vm->ctx, "push_jmp");
-
-  MIR_load_external(vm->ctx, "pop_jmp", (uintptr_t)pop_jmp);
-  vm->pop_jmp.proto = MIR_new_proto_arr(vm->ctx, "pop_jmp.proto", 0, NULL, 2,
+  {
+    MIR_load_external(vm->ctx, "panic", (uintptr_t)panic);
+    vm->panic.proto = MIR_new_proto_arr(vm->ctx, "panic.proto", 0, NULL, 4,
                                         (MIR_var_t[]){
                                           { .name = "vm", .size = 0, .type = MIR_T_I64 },
-                                          { .name = "old", .size = 0, .type = MIR_T_I64 },
+                                          { .name = "what", .size = 0, .type = MIR_T_I64 },
+                                          { .name = "pc", .size = 0, .type = MIR_T_I64 },
+                                          { .name = "fp", .size = 0, .type = MIR_T_I64 },
                                         });
-  vm->pop_jmp.func = MIR_new_import(vm->ctx, "pop_jmp");
+    vm->panic.func = MIR_new_import(vm->ctx, "panic");
+  }
 
-  MIR_load_external(vm->ctx, "set_jmp", (uintptr_t)generate_setjmp());
-  vm->set_jmp.proto =
-    MIR_new_proto_arr(vm->ctx, "set_jmp.proto", 1, (MIR_type_t[]){ MIR_T_I32 }, 1,
-                      (MIR_var_t[]){ { .name = "buf", .size = 0, .type = MIR_T_I64 } });
-  vm->set_jmp.func = MIR_new_import(vm->ctx, "set_jmp");
+  {
+    MIR_load_external(vm->ctx, "push_jmp", (uintptr_t)push_jmp);
+    vm->push_jmp.proto =
+      MIR_new_proto_arr(vm->ctx, "push_jmp.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
+                        (MIR_var_t[]){
+                          { .name = "vm", .size = 0, .type = MIR_T_I64 },
+                          { .name = "new", .size = 0, .type = MIR_T_I64 },
+                        });
+    vm->push_jmp.func = MIR_new_import(vm->ctx, "push_jmp");
+  }
 
-  MIR_load_external(vm->ctx, "malloc", (uintptr_t)GC_malloc);
-  vm->malloc.proto =
-    MIR_new_proto_arr(vm->ctx, "malloc.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->malloc.func = MIR_new_import(vm->ctx, "malloc");
+  {
+    MIR_load_external(vm->ctx, "pop_jmp", (uintptr_t)pop_jmp);
+    vm->pop_jmp.proto = MIR_new_proto_arr(vm->ctx, "pop_jmp.proto", 0, NULL, 2,
+                                          (MIR_var_t[]){
+                                            { .name = "vm", .size = 0, .type = MIR_T_I64 },
+                                            { .name = "old", .size = 0, .type = MIR_T_I64 },
+                                          });
+    vm->pop_jmp.func = MIR_new_import(vm->ctx, "pop_jmp");
+  }
 
-  MIR_load_external(vm->ctx, "malloc_atomic", (uintptr_t)GC_malloc_atomic);
-  vm->malloc_atomic.proto =
-    MIR_new_proto_arr(vm->ctx, "malloc_atomic.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->malloc_atomic.func = MIR_new_import(vm->ctx, "malloc_atomic");
+  {
+    MIR_load_external(vm->ctx, "set_jmp", (uintptr_t)generate_setjmp());
+    vm->set_jmp.proto =
+      MIR_new_proto_arr(vm->ctx, "set_jmp.proto", 1, (MIR_type_t[]){ MIR_T_I32 }, 1,
+                        (MIR_var_t[]){ { .name = "buf", .size = 0, .type = MIR_T_I64 } });
+    vm->set_jmp.func = MIR_new_import(vm->ctx, "set_jmp");
+  }
 
-  MIR_load_external(vm->ctx, "realloc", (uintptr_t)GC_realloc);
-  vm->realloc.proto =
-    MIR_new_proto_arr(vm->ctx, "realloc.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
-                      (MIR_var_t[]){ { .name = "ptr", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "size", .size = 0, .type = MIR_T_I64 } });
-  vm->realloc.func = MIR_new_import(vm->ctx, "realloc");
+  {
+    MIR_load_external(vm->ctx, "malloc", (uintptr_t)GC_malloc);
+    vm->malloc.proto =
+      MIR_new_proto_arr(vm->ctx, "malloc.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->malloc.func = MIR_new_import(vm->ctx, "malloc");
+  }
 
-  MIR_load_external(vm->ctx, "memcpy", (uintptr_t)memcpy);
-  vm->memcpy.proto =
-    MIR_new_proto_arr(vm->ctx, "memcpy.proto", 0, (MIR_type_t[]){ MIR_T_I64 }, 3,
-                      (MIR_var_t[]){ { .name = "dest", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "soruce", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->memcpy.func = MIR_new_import(vm->ctx, "memcpy");
+  {
+    MIR_load_external(vm->ctx, "malloc_atomic", (uintptr_t)GC_malloc_atomic);
+    vm->malloc_atomic.proto =
+      MIR_new_proto_arr(vm->ctx, "malloc_atomic.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->malloc_atomic.func = MIR_new_import(vm->ctx, "malloc_atomic");
+  }
 
-  MIR_load_external(vm->ctx, "memmove", (uintptr_t)memmove);
-  vm->memmove.proto =
-    MIR_new_proto_arr(vm->ctx, "memmove.proto", 0, (MIR_type_t[]){ MIR_T_I64 }, 3,
-                      (MIR_var_t[]){ { .name = "dest", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "soruce", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->memmove.func = MIR_new_import(vm->ctx, "memmove");
+  {
+    MIR_load_external(vm->ctx, "realloc", (uintptr_t)GC_realloc);
+    vm->realloc.proto =
+      MIR_new_proto_arr(vm->ctx, "realloc.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
+                        (MIR_var_t[]){ { .name = "ptr", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "size", .size = 0, .type = MIR_T_I64 } });
+    vm->realloc.func = MIR_new_import(vm->ctx, "realloc");
+  }
 
-  MIR_load_external(vm->ctx, "string.equals", (uintptr_t)string_equals);
-  vm->string_equals.proto =
-    MIR_new_proto_arr(vm->ctx, "string.equals.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
-                      (MIR_var_t[]){ { .name = "left", .size = 0, .type = MIR_T_I64 },
-                                     { .name = "right", .size = 0, .type = MIR_T_I64 } });
-  vm->string_equals.func = MIR_new_import(vm->ctx, "string.equals");
+  {
+    MIR_load_external(vm->ctx, "memcpy", (uintptr_t)memcpy);
+    vm->memcpy.proto =
+      MIR_new_proto_arr(vm->ctx, "memcpy.proto", 0, (MIR_type_t[]){ MIR_T_I64 }, 3,
+                        (MIR_var_t[]){ { .name = "dest", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "soruce", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->memcpy.func = MIR_new_import(vm->ctx, "memcpy");
+  }
 
-  MIR_load_external(vm->ctx, "string.bool_cast", (uintptr_t)string_bool_cast);
-  vm->string_bool_cast.proto =
-    MIR_new_proto_arr(vm->ctx, "string.bool_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->string_bool_cast.func = MIR_new_import(vm->ctx, "string.bool_cast");
+  {
+    MIR_load_external(vm->ctx, "memmove", (uintptr_t)memmove);
+    vm->memmove.proto =
+      MIR_new_proto_arr(vm->ctx, "memmove.proto", 0, (MIR_type_t[]){ MIR_T_I64 }, 3,
+                        (MIR_var_t[]){ { .name = "dest", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "soruce", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->memmove.func = MIR_new_import(vm->ctx, "memmove");
+  }
 
-  MIR_load_external(vm->ctx, "string.int_cast", (uintptr_t)string_int_cast);
-  vm->string_int_cast.proto =
-    MIR_new_proto_arr(vm->ctx, "string.int_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->string_int_cast.func = MIR_new_import(vm->ctx, "string.int_cast");
+  {
+    MIR_load_external(vm->ctx, "string.equals", (uintptr_t)string_equals);
+    vm->string_equals.proto =
+      MIR_new_proto_arr(vm->ctx, "string.equals.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 2,
+                        (MIR_var_t[]){ { .name = "left", .size = 0, .type = MIR_T_I64 },
+                                       { .name = "right", .size = 0, .type = MIR_T_I64 } });
+    vm->string_equals.func = MIR_new_import(vm->ctx, "string.equals");
+  }
 
-  MIR_load_external(vm->ctx, "string.float_cast", (uintptr_t)string_float_cast);
-  vm->string_float_cast.proto =
-    MIR_new_proto_arr(vm->ctx, "string.float_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_F } });
-  vm->string_float_cast.func = MIR_new_import(vm->ctx, "string.float_cast");
+  {
+    MIR_load_external(vm->ctx, "string.bool_cast", (uintptr_t)string_bool_cast);
+    vm->string_bool_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.bool_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->string_bool_cast.func = MIR_new_import(vm->ctx, "string.bool_cast");
+  }
 
-  MIR_load_external(vm->ctx, "string.char_cast", (uintptr_t)string_char_cast);
-  vm->string_char_cast.proto =
-    MIR_new_proto_arr(vm->ctx, "string.char_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
-                      (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
-  vm->string_char_cast.func = MIR_new_import(vm->ctx, "string.char_cast");
+  {
+    MIR_load_external(vm->ctx, "string.int_cast", (uintptr_t)string_int_cast);
+    vm->string_int_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.int_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I32 } });
+    vm->string_int_cast.func = MIR_new_import(vm->ctx, "string.int_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.uint_cast", (uintptr_t)string_uint_cast);
+    vm->string_uint_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.uint_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_U32 } });
+    vm->string_uint_cast.func = MIR_new_import(vm->ctx, "string.uint_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.long_cast", (uintptr_t)string_long_cast);
+    vm->string_long_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.long_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->string_long_cast.func = MIR_new_import(vm->ctx, "string.long_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.ulong_cast", (uintptr_t)string_ulong_cast);
+    vm->string_ulong_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.ulong_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->string_ulong_cast.func = MIR_new_import(vm->ctx, "string.ulong_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.double_cast", (uintptr_t)string_double_cast);
+    vm->string_double_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.double_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_D } });
+    vm->string_double_cast.func = MIR_new_import(vm->ctx, "string.double_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.float_cast", (uintptr_t)string_float_cast);
+    vm->string_float_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.float_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_F } });
+    vm->string_float_cast.func = MIR_new_import(vm->ctx, "string.float_cast");
+  }
+
+  {
+    MIR_load_external(vm->ctx, "string.char_cast", (uintptr_t)string_char_cast);
+    vm->string_char_cast.proto =
+      MIR_new_proto_arr(vm->ctx, "string.char_cast.proto", 1, (MIR_type_t[]){ MIR_T_I64 }, 1,
+                        (MIR_var_t[]){ { .name = "n", .size = 0, .type = MIR_T_I64 } });
+    vm->string_char_cast.func = MIR_new_import(vm->ctx, "string.char_cast");
+  }
 
   map_init_function(&vm->functions, 0, 0);
   map_init_strbuf_mir_item(&vm->string_constants, 0, 0);

@@ -104,7 +104,11 @@ static DataTypeToken data_type_primary(void)
   case TOKEN_IDENTIFIER_VOID:
   case TOKEN_IDENTIFIER_CHAR:
   case TOKEN_IDENTIFIER_INT:
+  case TOKEN_IDENTIFIER_UINT:
+  case TOKEN_IDENTIFIER_LONG:
+  case TOKEN_IDENTIFIER_ULONG:
   case TOKEN_IDENTIFIER_FLOAT:
+  case TOKEN_IDENTIFIER_DOUBLE:
   case TOKEN_IDENTIFIER_BOOL:
   case TOKEN_IDENTIFIER_STRING: {
     DataTypeToken data_type_token = {
@@ -449,7 +453,7 @@ static Expr* primary(void)
 
     expr->type = EXPR_LITERAL;
     expr->literal.data_type = DATA_TYPE(TYPE_INTEGER);
-    expr->literal.integer = strtoul(token.lexeme, NULL, token.type == TOKEN_INTEGER ? 10 : 16);
+    expr->literal.integer = strtoull(token.lexeme, NULL, token.type == TOKEN_INTEGER ? 10 : 16);
 
     break;
   case TOKEN_FLOAT:
@@ -457,7 +461,7 @@ static Expr* primary(void)
 
     expr->type = EXPR_LITERAL;
     expr->literal.data_type = DATA_TYPE(TYPE_FLOAT);
-    expr->literal.floating = (float)strtod(token.lexeme, NULL);
+    expr->literal.floating = strtod(token.lexeme, NULL);
 
     break;
   case TOKEN_CHAR:

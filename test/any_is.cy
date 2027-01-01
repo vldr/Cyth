@@ -49,3 +49,27 @@ log(test[2] is int[])
 # 0
 # 0
 # 1
+
+any Prim = int | uint | float | bool | char
+
+Prim[] prims = [(int)-5, (uint)10, 1.5, true, 'A']
+
+log(prims[0] is int)
+log(prims[0] is uint)
+
+log(prims[1] is uint)
+log(prims[1] is int)
+
+log(prims[2] is float)
+log(prims[3] is bool)
+log(prims[4] is char)
+log(prims[4] is int)
+
+# 1
+# 0
+# 1
+# 0
+# 1
+# 1
+# 1
+# 0

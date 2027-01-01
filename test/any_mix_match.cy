@@ -1,4 +1,4 @@
-any Thing = int | float | char | bool | void() | int(int) | void(Object)
+any Thing = int | float | char | bool | void() | ulong(int) | void(Object)
 
 Thing a = 10
 match a
@@ -70,7 +70,7 @@ match a
 
 a = 10.hash
 match a
-    case int(int)
+    case ulong(int)
         log(a(10))
     default
 

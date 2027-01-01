@@ -5322,9 +5322,13 @@ static void escape_analysis_finalization(gen_ctx_t gen_ctx, bitmap_t loop_map, b
     if (
       (use_insn->code >= MIR_EQ && use_insn->code <= MIR_UBNO) ||
       use_insn->code == MIR_FSQRT ||
-      use_insn->code == MIR_F2U ||
-      use_insn->code == MIR_U2F ||
-      use_insn->code == MIR_FMOV
+      use_insn->code == MIR_DSQRT ||
+      use_insn->code == MIR_BITCAST_F2I ||
+      use_insn->code == MIR_BITCAST_I2F ||
+      use_insn->code == MIR_BITCAST_D2I ||
+      use_insn->code == MIR_BITCAST_I2D ||
+      use_insn->code == MIR_FMOV ||
+      use_insn->code == MIR_DMOV 
     )
     {
     }
@@ -5590,9 +5594,13 @@ static void escape_analysis(gen_ctx_t gen_ctx)
         else if (
           (use_insn->code >= MIR_EQ && use_insn->code <= MIR_UBNO) ||
           use_insn->code == MIR_FSQRT ||
-          use_insn->code == MIR_F2U ||
-          use_insn->code == MIR_U2F ||
-          use_insn->code == MIR_FMOV
+          use_insn->code == MIR_DSQRT ||
+          use_insn->code == MIR_BITCAST_F2I ||
+          use_insn->code == MIR_BITCAST_I2F ||
+          use_insn->code == MIR_BITCAST_D2I ||
+          use_insn->code == MIR_BITCAST_I2D ||
+          use_insn->code == MIR_FMOV ||
+          use_insn->code == MIR_DMOV 
         )
         {
         }
@@ -9189,7 +9197,9 @@ static int combine_delete_insn (gen_ctx_t gen_ctx, MIR_insn_t def_insn, bb_insn_
   });
 
   /* copy debug info during combine */
-  if (bb_insn->insn && bb_insn->insn->location.line == 0 && bb_insn->insn->location.column == 0) {
+  if (bb_insn->insn && def_insn->nops > 1 && def_insn->ops[1].mode == MIR_OP_VAR_MEM
+                                          && def_insn->ops[1].u.var_mem.base != FP_HARD_REG 
+                                          && def_insn->ops[1].u.var_mem.base != SP_HARD_REG) { 
     bb_insn->insn->location = def_insn->location;
   }
 

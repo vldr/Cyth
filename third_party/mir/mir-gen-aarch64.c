@@ -1346,9 +1346,14 @@ static const struct pattern patterns[] = {
 
   /* fsqrt Sd,Sn */
   {MIR_FSQRT, "r r", "1e21c000:fffffc00 vd0 vn1"},
+
+  /* fsqrt Dd,Dn */
+  {MIR_DSQRT, "r r", "1e61c000:fffffc00 vd0 vn1"},
   
-  {MIR_F2U, "r r", "1e260000:ffff0000 rd0 vn1"}, /* fmov Wd,Sn */
-  {MIR_U2F, "r r", "1e270000:ffff0000 vd0 rn1"}, /* fmov Sd,Wn */
+  {MIR_BITCAST_F2I, "r r", "1e260000:fffffc00 rd0 vn1"}, /* fmov Wd,Sn */
+  {MIR_BITCAST_I2F, "r r", "1e270000:fffffc00 vd0 rn1"}, /* fmov Sd,Wn */
+  {MIR_BITCAST_D2I, "r r", "9e660000:fffffc00 rd0 vn1"}, /* fmov Xd,Dn */
+  {MIR_BITCAST_I2D, "r r", "9e670000:fffffc00 vd0 rn1"}, /* fmov Dd,Xn */
 
   {MIR_STP, "r r r Iq", "a9800000:ffc00000 rn0 rd1 ra2 Iq"}, /* stp Xd, Xa, [Xn, #Iq]! */
   {MIR_LDP, "r r r Iq", "a8c00000:ffc00000 rn0 rd1 ra2 Iq"}, /* ldp Xd, Xa, [Xn, #Iq]! */
@@ -1817,12 +1822,18 @@ static const struct pattern patterns[] = {
   // ??? can we add scale
   {MIR_I2FS, "r r", "1e220000:ffff0000 vd0 rn1"},  /* scvtf Sd,Wn */
   {MIR_I2F, "r r", "9e220000:ffff0000 vd0 rn1"},  /* scvtf Sd,Rn */
+  {MIR_I2DS, "r r", "1e620000:ffff0000 vd0 rn1"},  /* scvtf Dd,Wn */
   {MIR_I2D, "r r", "9e620000:ffff0000 vd0 rn1"},  /* scvtf Dd,Rn */
+  {MIR_UI2FS, "r r", "1e230000:ffff0000 vd0 rn1"}, /* ucvtf Sd,Wn */
   {MIR_UI2F, "r r", "9e230000:ffff0000 vd0 rn1"}, /* ucvtf Sd,Rn */
+  {MIR_UI2DS, "r r", "1e630000:ffff0000 vd0 rn1"}, /* ucvtf Dd,Wn */
   {MIR_UI2D, "r r", "9e630000:ffff0000 vd0 rn1"}, /* ucvtf Dd,Rn */
   {MIR_F2IS, "r r", "1e380000:ffff0000 rd0 vn1"},  /* fcvtzs Wd,Sn */
   {MIR_F2I, "r r", "9e380000:ffff0000 rd0 vn1"},  /* fcvtzs Rd,Sn */
+  {MIR_D2IS, "r r", "1e780000:ffff0000 rd0 vn1"},  /* fcvtzs Wd,Dn */
   {MIR_D2I, "r r", "9e780000:ffff0000 rd0 vn1"},  /* fcvtzs Rd,Dn */
+  {MIR_F2UIS, "r r", "1e390000:ffff0000 rd0 vn1"}, /* fcvtzu Wd,Sn */
+  {MIR_D2UIS, "r r", "1e790000:ffff0000 rd0 vn1"}, /* fcvtzu Wd,Dn */
   {MIR_F2D, "r r", "1e22c000:fffffc00 vd0 vn1"},  /* fcvt Dd,Sn */
   {MIR_D2F, "r r", "1e624000:fffffc00 vd0 vn1"},  /* fcvt Sd,Dn */
   // i2ld, ui2ld, ld2i, f2ld, d2ld, ld2f, ld2d are builtins

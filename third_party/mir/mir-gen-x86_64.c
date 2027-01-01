@@ -1598,9 +1598,13 @@ static struct pattern patterns[] = {
   /* sqrtss r0, r1 */
   {MIR_FSQRT, "r r", "F3 Y 0F 51 r0 R1", 0},
 
-  /* movq r0, r1 */
-  {MIR_F2U, "r r", "66 Y 0F 7E r1 R0", 0},
-  {MIR_U2F, "r r", "66 Y 0F 6E R1 r0", 0},
+  /* sqrtsd r0, r1 */
+  {MIR_DSQRT, "r r", "F2 Y 0F 51 r0 R1", 0},
+
+  {MIR_BITCAST_F2I, "r r", "66 Y 0F 7E r1 R0", 0}, /* movd r32, xmm */
+  {MIR_BITCAST_I2F, "r r", "66 Y 0F 6E r0 R1", 0}, /* movd xmm, r32 */
+  {MIR_BITCAST_D2I, "r r", "66 X 0F 7E r1 R0", 0}, /* movq r64, xmm */
+  {MIR_BITCAST_I2D, "r r", "66 X 0F 6E r0 R1", 0}, /* movq xmm, r64 */
 
   {MIR_MOV, "r z", "Y 33 r0 R0", 0},      /* xor r0,r0 -- 32 bit xor */
   {MIR_MOV, "r r", "X 8B r0 R1", 0},      /* mov r0,r1 */
@@ -1663,16 +1667,28 @@ static struct pattern patterns[] = {
   {MIR_I2FS, "r m3", "F3 Y 0F 2A r0 m1", 0},                 /* cvtsi2ss r0,m1 */
   {MIR_I2F, "r r", "F3 X 0F 2A r0 R1", 0},                  /* cvtsi2ss r0,r1 */
   {MIR_I2F, "r m3", "F3 X 0F 2A r0 m1", 0},                 /* cvtsi2ss r0,m1 */
+  {MIR_I2DS, "r r", "F2 Y 0F 2A r0 R1", 0},                 /* cvtsi2sd r0,r1 */
+  {MIR_I2DS, "r m3", "F2 Y 0F 2A r0 m1", 0},                /* cvtsi2sd r0,m1 */
   {MIR_I2D, "r r", "F2 X 0F 2A r0 R1", 0},                  /* cvtsi2sd r0,r1 */
   {MIR_I2D, "r m3", "F2 X 0F 2A r0 m1", 0},                 /* cvtsi2sd r0,m1 */
+  {MIR_UI2FS, "r r", "Y 8B hB R1; F3 X 0F 2A r0 HB", 0},    /* mov r11d,r1d; cvtsi2ss r0,r11 */
+  {MIR_UI2FS, "r m3", "Y 8B hB m1; F3 X 0F 2A r0 HB", 0},   /* mov r11d,m1; cvtsi2ss r0,r11 */
+  {MIR_UI2DS, "r r", "Y 8B hB R1; F2 X 0F 2A r0 HB", 0},    /* mov r11d,r1d; cvtsi2sd r0,r11 */
+  {MIR_UI2DS, "r m3", "Y 8B hB m1; F2 X 0F 2A r0 HB", 0},   /* mov r11d,m1; cvtsi2sd r0,r11 */
   {MIR_I2LD, "mld r", "X 89 r1 mt; DF /5 mt; DB /7 m0", 0}, /*mov -16(sp),r1;fild -16(sp);fstp m0 */
 
   {MIR_F2IS, "r r", "F3 Y 0F 2C r0 R1", 0},  /* cvttss2si r0,r1 */
   {MIR_F2IS, "r mf", "F3 Y 0F 2C r0 m1", 0}, /* cvttss2si r0,m1 */
   {MIR_F2I, "r r", "F3 X 0F 2C r0 R1", 0},  /* cvttss2si r0,r1 */
   {MIR_F2I, "r mf", "F3 X 0F 2C r0 m1", 0}, /* cvttss2si r0,m1 */
+  {MIR_D2IS, "r r", "F2 Y 0F 2C r0 R1", 0},  /* cvttsd2si r0,r1 */
+  {MIR_D2IS, "r md", "F2 Y 0F 2C r0 m1", 0}, /* cvttsd2si r0,m1 */
   {MIR_D2I, "r r", "F2 X 0F 2C r0 R1", 0},  /* cvttsd2si r0,r1 */
   {MIR_D2I, "r md", "F2 X 0F 2C r0 m1", 0}, /* cvttsd2si r0,m1 */
+  {MIR_F2UIS, "r r", "F3 X 0F 2C r0 R1; Y 8B r0 R0", 0},  /* cvttss2si r0,r1; mov r0d,r0d */
+  {MIR_F2UIS, "r mf", "F3 X 0F 2C r0 m1; Y 8B r0 R0", 0}, /* cvttss2si r0,m1; mov r0d,r0d */
+  {MIR_D2UIS, "r r", "F2 X 0F 2C r0 R1; Y 8B r0 R0", 0},  /* cvttsd2si r0,r1; mov r0d,r0d */
+  {MIR_D2UIS, "r md", "F2 X 0F 2C r0 m1; Y 8B r0 R0", 0}, /* cvttsd2si r0,m1; mov r0d,r0d */
 
   {MIR_F2D, "r r", "F3 Y 0F 5A r0 R1", 0},  /* cvtss2sd r0,r1 */
   {MIR_F2D, "r mf", "F3 Y 0F 5A r0 m1", 0}, /* cvtss2sd r0,m1 */

@@ -460,7 +460,15 @@ static void literal(void)
     }
 
     KEYWORD_GROUP('d')
-    KEYWORD("default", TOKEN_DEFAULT)
+    switch (lexer.start[1])
+    {
+    default:
+      KEYWORD_GROUP('e')
+      KEYWORD("default", TOKEN_DEFAULT)
+
+      KEYWORD_GROUP('o')
+      KEYWORD("double", TOKEN_IDENTIFIER_DOUBLE)
+    }
 
     KEYWORD_GROUP('e')
     KEYWORD("else", TOKEN_ELSE)
@@ -506,6 +514,9 @@ static void literal(void)
       KEYWORD("is", TOKEN_IS)
     }
 
+    KEYWORD_GROUP('l')
+    KEYWORD("long", TOKEN_IDENTIFIER_LONG)
+
     KEYWORD_GROUP('m')
     KEYWORD("match", TOKEN_MATCH)
 
@@ -534,6 +545,17 @@ static void literal(void)
 
     KEYWORD_GROUP('t')
     KEYWORD("true", TOKEN_TRUE)
+
+    KEYWORD_GROUP('u')
+    switch (lexer.start[1])
+    {
+    default:
+      KEYWORD_GROUP('i')
+      KEYWORD("uint", TOKEN_IDENTIFIER_UINT)
+
+      KEYWORD_GROUP('l')
+      KEYWORD("ulong", TOKEN_IDENTIFIER_ULONG)
+    }
 
     KEYWORD_GROUP('v')
     KEYWORD("void", TOKEN_IDENTIFIER_VOID)
@@ -949,7 +971,11 @@ void lexer_print(void)
       "TOKEN_IDENTIFIER",
       "TOKEN_IDENTIFIER_VOID",
       "TOKEN_IDENTIFIER_INT",
+      "TOKEN_IDENTIFIER_UINT",
+      "TOKEN_IDENTIFIER_LONG",
+      "TOKEN_IDENTIFIER_ULONG",
       "TOKEN_IDENTIFIER_FLOAT",
+      "TOKEN_IDENTIFIER_DOUBLE",
       "TOKEN_IDENTIFIER_BOOL",
       "TOKEN_IDENTIFIER_CHAR",
       "TOKEN_IDENTIFIER_STRING",

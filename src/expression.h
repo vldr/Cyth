@@ -67,7 +67,11 @@ typedef struct _DATA_TYPE
     TYPE_BOOL,
     TYPE_CHAR,
     TYPE_INTEGER,
+    TYPE_UNSIGNED_INTEGER,
+    TYPE_LONG,
+    TYPE_UNSIGNED_LONG,
     TYPE_FLOAT,
+    TYPE_DOUBLE,
     TYPE_ALIAS,
     TYPE_FUNCTION,
     TYPE_FUNCTION_MEMBER,
@@ -137,8 +141,8 @@ typedef struct _LITERAL_EXPR
 
   union {
     bool boolean;
-    unsigned int integer;
-    float floating;
+    uint64_t integer;
+    double floating;
     struct
     {
       const char* data;

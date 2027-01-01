@@ -178,10 +178,14 @@ onmessage = (event) => {
         env: {
           "log.void()": log,
           "log.void(int)": log,
+          "log.void(long)": log,
           "log.void(float)": log,
+          "log.void(double)": log,
           "log.void(string)": log,
           "log.void(char)": log,
           "log.void(bool)": log,
+          "log.void(uint)": (output) => log(output >>> 0),
+          "log.void(ulong)": (output) => log(BigInt.asUintN(64, output)),
 
           "size.void(int, int)": function (width, height) {
             canvas.width = width;

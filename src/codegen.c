@@ -429,8 +429,232 @@ static const char* generate_string_float_cast_function(void)
 #undef BUFFER
 #undef INDEX
 #undef RESULT
+#undef DECIMAL_COUNT
 #undef CONSTANT
+#undef CONSTANTL
 #undef CONSTANTF
+}
+
+static const char* generate_string_double_cast_function(void)
+{
+#define INPUT() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat64()))
+#define INT_NUMBER() (BinaryenLocalGet(codegen.module, 1, BinaryenTypeInt64()))
+#define FLOAT_NUMBER() (BinaryenLocalGet(codegen.module, 2, BinaryenTypeInt32()))
+#define BUFFER() (BinaryenLocalGet(codegen.module, 3, codegen.string_type))
+#define INDEX() (BinaryenLocalGet(codegen.module, 4, BinaryenTypeInt32()))
+#define RESULT() (BinaryenLocalGet(codegen.module, 5, codegen.string_type))
+#define DECIMAL_COUNT() (BinaryenLocalGet(codegen.module, 6, BinaryenTypeInt32()))
+#define CONSTANT(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt32(_v)))
+#define CONSTANTL(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt64(_v)))
+#define CONSTANTD(_v) (BinaryenConst(codegen.module, BinaryenLiteralFloat64(_v)))
+
+  const char* name = "string.double_cast";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    const int size = 64;
+    const int decimals = 6;
+    const int base = 10;
+
+    BinaryenExpressionRef decimal_loop;
+    {
+      BinaryenExpressionRef divider =
+        BinaryenBinary(codegen.module, BinaryenRemUInt32(), FLOAT_NUMBER(), CONSTANT(base));
+      BinaryenExpressionRef adder =
+        BinaryenBinary(codegen.module, BinaryenAddInt32(), divider, CONSTANT('0'));
+
+      BinaryenExpressionRef adder_if_body_list[] = {
+        BinaryenLocalSet(codegen.module, 4,
+                         BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+        BinaryenArraySet(codegen.module, BUFFER(), INDEX(), adder)
+      };
+      BinaryenExpressionRef adder_if_body = BinaryenBlock(
+        codegen.module, NULL, adder_if_body_list,
+        sizeof(adder_if_body_list) / sizeof_ptr(adder_if_body_list), BinaryenTypeNone());
+
+      BinaryenExpressionRef adder_if_condition =
+        BinaryenSelect(codegen.module, BinaryenExpressionCopy(divider, codegen.module), CONSTANT(1),
+                       BinaryenBinary(codegen.module, BinaryenNeInt32(), INDEX(), CONSTANT(size)));
+
+      BinaryenExpressionRef adder_if =
+        BinaryenIf(codegen.module, adder_if_condition, adder_if_body, NULL);
+
+      BinaryenExpressionRef loop_body_list[] = {
+        adder_if,
+        BinaryenLocalSet(
+          codegen.module, 2,
+          BinaryenBinary(codegen.module, BinaryenDivUInt32(), FLOAT_NUMBER(), CONSTANT(base))),
+        BinaryenLocalSet(
+          codegen.module, 6,
+          BinaryenBinary(codegen.module, BinaryenSubInt32(), DECIMAL_COUNT(), CONSTANT(1))),
+        BinaryenBreak(
+          codegen.module, "string.double_cast.loop",
+          BinaryenBinary(codegen.module, BinaryenNeInt32(), DECIMAL_COUNT(), CONSTANT(0)), NULL),
+      };
+      BinaryenExpressionRef loop_body =
+        BinaryenBlock(codegen.module, NULL, loop_body_list,
+                      sizeof(loop_body_list) / sizeof_ptr(loop_body_list), BinaryenTypeNone());
+
+      decimal_loop = BinaryenLoop(codegen.module, "string.double_cast.loop", loop_body);
+    }
+
+    BinaryenExpressionRef dot_append;
+    {
+      BinaryenExpressionRef dot_append_body_list[] = {
+        BinaryenLocalSet(codegen.module, 4,
+                         BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+        BinaryenArraySet(codegen.module, BUFFER(), INDEX(), CONSTANT('.'))
+      };
+      BinaryenExpressionRef dot_append_body = BinaryenBlock(
+        codegen.module, NULL, dot_append_body_list,
+        sizeof(dot_append_body_list) / sizeof_ptr(dot_append_body_list), BinaryenTypeNone());
+      dot_append = BinaryenIf(
+        codegen.module, BinaryenBinary(codegen.module, BinaryenNeInt32(), INDEX(), CONSTANT(size)),
+        dot_append_body, NULL);
+    }
+
+    BinaryenExpressionRef integer_loop;
+    {
+      BinaryenExpressionRef divider =
+        BinaryenBinary(codegen.module, BinaryenRemUInt64(), INT_NUMBER(), CONSTANTL(base));
+      BinaryenExpressionRef adder =
+        BinaryenBinary(codegen.module, BinaryenAddInt32(),
+                       BinaryenUnary(codegen.module, BinaryenWrapInt64(), divider), CONSTANT('0'));
+
+      BinaryenExpressionRef adder_if_body_list[] = {
+        BinaryenLocalSet(codegen.module, 4,
+                         BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+        BinaryenArraySet(codegen.module, BUFFER(), INDEX(), adder)
+      };
+      BinaryenExpressionRef adder_if_body = BinaryenBlock(
+        codegen.module, NULL, adder_if_body_list,
+        sizeof(adder_if_body_list) / sizeof_ptr(adder_if_body_list), BinaryenTypeNone());
+
+      BinaryenExpressionRef loop_body_list[] = {
+        adder_if_body,
+        BinaryenLocalSet(
+          codegen.module, 1,
+          BinaryenBinary(codegen.module, BinaryenDivUInt64(), INT_NUMBER(), CONSTANTL(base))),
+        BinaryenBreak(codegen.module, "string.double_cast.int_loop",
+                      BinaryenBinary(codegen.module, BinaryenNeInt64(), INT_NUMBER(), CONSTANTL(0)),
+                      NULL),
+      };
+      BinaryenExpressionRef loop_body =
+        BinaryenBlock(codegen.module, NULL, loop_body_list,
+                      sizeof(loop_body_list) / sizeof_ptr(loop_body_list), BinaryenTypeNone());
+
+      integer_loop = BinaryenLoop(codegen.module, "string.double_cast.int_loop", loop_body);
+    }
+
+    BinaryenExpressionRef minus_append;
+    {
+      BinaryenExpressionRef minus_append_body_list[] = {
+        BinaryenLocalSet(codegen.module, 4,
+                         BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+        BinaryenArraySet(codegen.module, BUFFER(), INDEX(), CONSTANT('-'))
+      };
+      BinaryenExpressionRef minus_append_body = BinaryenBlock(
+        codegen.module, NULL, minus_append_body_list,
+        sizeof(minus_append_body_list) / sizeof_ptr(minus_append_body_list), BinaryenTypeNone());
+      minus_append =
+        BinaryenIf(codegen.module,
+                   BinaryenBinary(codegen.module, BinaryenLtFloat64(), INPUT(), CONSTANTD(0.0)),
+                   minus_append_body, NULL);
+    }
+
+    BinaryenExpressionRef inf_exit;
+    {
+      inf_exit =
+        BinaryenIf(codegen.module,
+                   BinaryenBinary(codegen.module, BinaryenEqFloat64(),
+                                  BinaryenUnary(codegen.module, BinaryenAbsFloat64(), INPUT()),
+                                  CONSTANTD(INFINITY)),
+                   BinaryenReturn(codegen.module,
+                                  BinaryenSelect(codegen.module,
+                                                 BinaryenBinary(codegen.module, BinaryenLtFloat64(),
+                                                                INPUT(), CONSTANTD(0.0)),
+                                                 generate_string_literal_expression("-inf", -1),
+                                                 generate_string_literal_expression("inf", -1))),
+                   NULL);
+    }
+
+    BinaryenExpressionRef nan_exit;
+    {
+      nan_exit = BinaryenIf(
+        codegen.module, BinaryenBinary(codegen.module, BinaryenNeFloat64(), INPUT(), INPUT()),
+        BinaryenReturn(codegen.module, generate_string_literal_expression("nan", -1)), NULL);
+    }
+
+    BinaryenExpressionRef body_list[] = {
+      inf_exit,
+      nan_exit,
+
+      BinaryenLocalSet(codegen.module, 1,
+                       BinaryenUnary(codegen.module, BinaryenTruncSatSFloat64ToInt64(),
+                                     BinaryenUnary(codegen.module, BinaryenAbsFloat64(), INPUT()))),
+      BinaryenLocalSet(
+        codegen.module, 2,
+        BinaryenUnary(
+          codegen.module, BinaryenTruncSatSFloat64ToInt32(),
+          BinaryenBinary(
+            codegen.module, BinaryenMulFloat64(), CONSTANTD(1000000.0),
+            BinaryenBinary(
+              codegen.module, BinaryenSubFloat64(),
+              BinaryenUnary(codegen.module, BinaryenAbsFloat64(), INPUT()),
+              BinaryenUnary(codegen.module, BinaryenConvertSInt64ToFloat64(), INT_NUMBER()))))),
+      BinaryenLocalSet(
+        codegen.module, 3,
+        BinaryenArrayNew(codegen.module, codegen.string_heap_type, CONSTANT(size), NULL)),
+      BinaryenLocalSet(codegen.module, 4, CONSTANT(size)),
+      BinaryenLocalSet(codegen.module, 6, CONSTANT(decimals)),
+
+      decimal_loop,
+      dot_append,
+      integer_loop,
+      minus_append,
+
+      BinaryenLocalSet(codegen.module, 5,
+                       BinaryenArrayNew(codegen.module, codegen.string_heap_type,
+                                        BinaryenBinary(codegen.module, BinaryenSubInt32(),
+                                                       CONSTANT(size), INDEX()),
+                                        NULL)),
+      BinaryenArrayCopy(codegen.module, RESULT(), CONSTANT(0), BUFFER(), INDEX(),
+                        BinaryenArrayLen(codegen.module, RESULT())),
+      RESULT(),
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    codegen.string_type);
+
+    BinaryenType params_list[] = { BinaryenTypeFloat64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { codegen.string_type };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenType vars_list[] = {
+      BinaryenTypeInt64(), BinaryenTypeInt32(), codegen.string_type,
+      BinaryenTypeInt32(), codegen.string_type, BinaryenTypeInt32(),
+    };
+
+    BinaryenAddFunction(codegen.module, name, params, results, vars_list,
+                        sizeof(vars_list) / sizeof_ptr(vars_list), body);
+  }
+
+  return name;
+
+#undef INPUT
+#undef INT_NUMBER
+#undef FLOAT_NUMBER
+#undef BUFFER
+#undef INDEX
+#undef RESULT
+#undef DECIMAL_COUNT
+#undef CONSTANT
+#undef CONSTANTL
+#undef CONSTANTD
 }
 
 static const char* generate_string_index_of_function(void)
@@ -1822,6 +2046,482 @@ static const char* generate_string_int_cast_function(void)
 #undef CONSTANT
 }
 
+static const char* generate_string_uint_cast_function(void)
+{
+#define NUMBER() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32()))
+#define BUFFER() (BinaryenLocalGet(codegen.module, 1, codegen.string_type))
+#define INDEX() (BinaryenLocalGet(codegen.module, 2, BinaryenTypeInt32()))
+#define SIZE() (BinaryenLocalGet(codegen.module, 3, BinaryenTypeInt32()))
+#define TEMP() (BinaryenLocalGet(codegen.module, 4, BinaryenTypeInt32()))
+#define CONSTANT(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt32(_v)))
+
+  const char* name = "string.uint_cast";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    const int base = 10;
+
+    BinaryenExpressionRef divider =
+      BinaryenBinary(codegen.module, BinaryenRemUInt32(), NUMBER(), CONSTANT(base));
+    BinaryenExpressionRef adder =
+      BinaryenBinary(codegen.module, BinaryenAddInt32(), divider, CONSTANT('0'));
+
+    BinaryenExpressionRef loop_body_list[] = {
+      BinaryenLocalSet(codegen.module, 2,
+                       BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+      BinaryenArraySet(codegen.module, BUFFER(), INDEX(), adder),
+      BinaryenLocalSet(
+        codegen.module, 0,
+        BinaryenBinary(codegen.module, BinaryenDivUInt32(), NUMBER(), CONSTANT(base))),
+      BinaryenBreak(codegen.module, "string.uint_cast.loop",
+                    BinaryenBinary(codegen.module, BinaryenNeInt32(), NUMBER(), CONSTANT(0)), NULL),
+    };
+    BinaryenExpressionRef loop_body =
+      BinaryenBlock(codegen.module, NULL, loop_body_list,
+                    sizeof(loop_body_list) / sizeof_ptr(loop_body_list), BinaryenTypeNone());
+    BinaryenExpressionRef loop = BinaryenLoop(codegen.module, "string.uint_cast.loop", loop_body);
+
+    BinaryenExpressionRef size_cond1_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(8))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt32(), TEMP(), CONSTANT(100000000))),
+    };
+    BinaryenExpressionRef size_cond1 = BinaryenBlock(
+      codegen.module, NULL, size_cond1_body_list,
+      sizeof(size_cond1_body_list) / sizeof_ptr(size_cond1_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond2_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(4))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt32(), TEMP(), CONSTANT(10000))),
+    };
+    BinaryenExpressionRef size_cond2 = BinaryenBlock(
+      codegen.module, NULL, size_cond2_body_list,
+      sizeof(size_cond2_body_list) / sizeof_ptr(size_cond2_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond3_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(2))),
+      BinaryenLocalSet(codegen.module, 4,
+                       BinaryenBinary(codegen.module, BinaryenDivUInt32(), TEMP(), CONSTANT(100))),
+    };
+    BinaryenExpressionRef size_cond3 = BinaryenBlock(
+      codegen.module, NULL, size_cond3_body_list,
+      sizeof(size_cond3_body_list) / sizeof_ptr(size_cond3_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond4_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(1))),
+    };
+    BinaryenExpressionRef size_cond4 = BinaryenBlock(
+      codegen.module, NULL, size_cond4_body_list,
+      sizeof(size_cond4_body_list) / sizeof_ptr(size_cond4_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3, CONSTANT(1)),
+      BinaryenLocalSet(codegen.module, 4, NUMBER()),
+
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt32(), TEMP(), CONSTANT(100000000)),
+                 size_cond1, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt32(), TEMP(), CONSTANT(10000)),
+                 size_cond2, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt32(), TEMP(), CONSTANT(100)),
+                 size_cond3, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt32(), TEMP(), CONSTANT(10)),
+                 size_cond4, NULL)
+    };
+    BinaryenExpressionRef size =
+      BinaryenBlock(codegen.module, NULL, size_body_list,
+                    sizeof(size_body_list) / sizeof_ptr(size_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef body_list[] = {
+      size,
+
+      BinaryenLocalSet(codegen.module, 1,
+                       BinaryenArrayNew(codegen.module, codegen.string_heap_type, SIZE(), NULL)),
+      BinaryenLocalSet(codegen.module, 2, SIZE()),
+
+      loop,
+
+      BUFFER()
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    codegen.string_type);
+
+    BinaryenType params_list[] = { BinaryenTypeInt32() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { codegen.string_type };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenType vars_list[] = { codegen.string_type, BinaryenTypeInt32(), BinaryenTypeInt32(),
+                                 BinaryenTypeInt32() };
+
+    BinaryenAddFunction(codegen.module, name, params, results, vars_list,
+                        sizeof(vars_list) / sizeof_ptr(vars_list), body);
+  }
+
+  return name;
+
+#undef NUMBER
+#undef BUFFER
+#undef INDEX
+#undef SIZE
+#undef TEMP
+#undef CONSTANT
+}
+
+static const char* generate_string_long_cast_function(void)
+{
+#define NUMBER() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt64()))
+#define BUFFER() (BinaryenLocalGet(codegen.module, 1, codegen.string_type))
+#define INDEX() (BinaryenLocalGet(codegen.module, 2, BinaryenTypeInt32()))
+#define SIZE() (BinaryenLocalGet(codegen.module, 3, BinaryenTypeInt32()))
+#define TEMP() (BinaryenLocalGet(codegen.module, 4, BinaryenTypeInt64()))
+#define NEG() (BinaryenLocalGet(codegen.module, 5, BinaryenTypeInt32()))
+#define CONSTANT(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt32(_v)))
+#define CONSTANTL(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt64(_v)))
+
+  const char* name = "string.long_cast";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    const int base = 10;
+
+    BinaryenExpressionRef divider =
+      BinaryenUnary(codegen.module, BinaryenWrapInt64(),
+                    BinaryenBinary(codegen.module, BinaryenRemUInt64(), NUMBER(), CONSTANTL(base)));
+    BinaryenExpressionRef adder =
+      BinaryenBinary(codegen.module, BinaryenAddInt32(), divider, CONSTANT('0'));
+
+    BinaryenExpressionRef loop_body_list[] = {
+      BinaryenLocalSet(codegen.module, 2,
+                       BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+      BinaryenArraySet(codegen.module, BUFFER(), INDEX(), adder),
+      BinaryenLocalSet(
+        codegen.module, 0,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), NUMBER(), CONSTANTL(base))),
+      BinaryenBreak(codegen.module, "string.long_cast.loop",
+                    BinaryenBinary(codegen.module, BinaryenNeInt64(), NUMBER(), CONSTANTL(0)),
+                    NULL),
+    };
+    BinaryenExpressionRef loop_body =
+      BinaryenBlock(codegen.module, NULL, loop_body_list,
+                    sizeof(loop_body_list) / sizeof_ptr(loop_body_list), BinaryenTypeNone());
+    BinaryenExpressionRef loop = BinaryenLoop(codegen.module, "string.long_cast.loop", loop_body);
+
+    BinaryenExpressionRef negative_check_body_list[] = {
+      BinaryenLocalSet(codegen.module, 0,
+                       BinaryenBinary(codegen.module, BinaryenSubInt64(), CONSTANTL(0), NUMBER())),
+      BinaryenLocalSet(codegen.module, 5, CONSTANT(1))
+    };
+    BinaryenExpressionRef negative_check_body = BinaryenBlock(
+      codegen.module, NULL, negative_check_body_list,
+      sizeof(negative_check_body_list) / sizeof_ptr(negative_check_body_list), BinaryenTypeNone());
+    BinaryenExpressionRef negative_check = BinaryenIf(
+      codegen.module, BinaryenBinary(codegen.module, BinaryenLtSInt64(), NUMBER(), CONSTANTL(0)),
+      negative_check_body, NULL);
+
+    BinaryenExpressionRef negative_append_body_list[] = {
+      BinaryenLocalSet(codegen.module, 2,
+                       BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+      BinaryenArraySet(codegen.module, BUFFER(), INDEX(), CONSTANT('-'))
+    };
+    BinaryenExpressionRef negative_append_body =
+      BinaryenBlock(codegen.module, NULL, negative_append_body_list,
+                    sizeof(negative_append_body_list) / sizeof_ptr(negative_append_body_list),
+                    BinaryenTypeNone());
+    BinaryenExpressionRef negative_append = BinaryenIf(
+      codegen.module, BinaryenBinary(codegen.module, BinaryenEqInt32(), INDEX(), CONSTANT(1)),
+      negative_append_body, NULL);
+
+    BinaryenExpressionRef size_cond0_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(16))),
+      BinaryenLocalSet(codegen.module, 4,
+                       BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(),
+                                      CONSTANTL(10000000000000000LL))),
+    };
+    BinaryenExpressionRef size_cond0 = BinaryenBlock(
+      codegen.module, NULL, size_cond0_body_list,
+      sizeof(size_cond0_body_list) / sizeof_ptr(size_cond0_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond1_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(8))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(100000000))),
+    };
+    BinaryenExpressionRef size_cond1 = BinaryenBlock(
+      codegen.module, NULL, size_cond1_body_list,
+      sizeof(size_cond1_body_list) / sizeof_ptr(size_cond1_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond2_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(4))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(10000))),
+    };
+    BinaryenExpressionRef size_cond2 = BinaryenBlock(
+      codegen.module, NULL, size_cond2_body_list,
+      sizeof(size_cond2_body_list) / sizeof_ptr(size_cond2_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond3_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(2))),
+      BinaryenLocalSet(codegen.module, 4,
+                       BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(100))),
+    };
+    BinaryenExpressionRef size_cond3 = BinaryenBlock(
+      codegen.module, NULL, size_cond3_body_list,
+      sizeof(size_cond3_body_list) / sizeof_ptr(size_cond3_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond4_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(1))),
+    };
+    BinaryenExpressionRef size_cond4 = BinaryenBlock(
+      codegen.module, NULL, size_cond4_body_list,
+      sizeof(size_cond4_body_list) / sizeof_ptr(size_cond4_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), NEG(), CONSTANT(1))),
+      BinaryenLocalSet(codegen.module, 4, NUMBER()),
+
+      BinaryenIf(
+        codegen.module,
+        BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10000000000000000LL)),
+        size_cond0, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(100000000)),
+                 size_cond1, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10000)),
+                 size_cond2, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(100)),
+                 size_cond3, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10)),
+                 size_cond4, NULL)
+    };
+    BinaryenExpressionRef size =
+      BinaryenBlock(codegen.module, NULL, size_body_list,
+                    sizeof(size_body_list) / sizeof_ptr(size_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef body_list[] = {
+      negative_check,
+      size,
+
+      BinaryenLocalSet(codegen.module, 1,
+                       BinaryenArrayNew(codegen.module, codegen.string_heap_type, SIZE(), NULL)),
+      BinaryenLocalSet(codegen.module, 2, SIZE()),
+
+      loop,
+      negative_append,
+
+      BUFFER()
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    codegen.string_type);
+
+    BinaryenType params_list[] = { BinaryenTypeInt64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { codegen.string_type };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenType vars_list[] = { codegen.string_type, BinaryenTypeInt32(), BinaryenTypeInt32(),
+                                 BinaryenTypeInt64(), BinaryenTypeInt32() };
+
+    BinaryenAddFunction(codegen.module, name, params, results, vars_list,
+                        sizeof(vars_list) / sizeof_ptr(vars_list), body);
+  }
+
+  return name;
+
+#undef NUMBER
+#undef BUFFER
+#undef INDEX
+#undef SIZE
+#undef TEMP
+#undef NEG
+#undef CONSTANT
+#undef CONSTANTL
+}
+
+static const char* generate_string_ulong_cast_function(void)
+{
+#define NUMBER() (BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt64()))
+#define BUFFER() (BinaryenLocalGet(codegen.module, 1, codegen.string_type))
+#define INDEX() (BinaryenLocalGet(codegen.module, 2, BinaryenTypeInt32()))
+#define SIZE() (BinaryenLocalGet(codegen.module, 3, BinaryenTypeInt32()))
+#define TEMP() (BinaryenLocalGet(codegen.module, 4, BinaryenTypeInt64()))
+#define CONSTANT(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt32(_v)))
+#define CONSTANTL(_v) (BinaryenConst(codegen.module, BinaryenLiteralInt64(_v)))
+
+  const char* name = "string.ulong_cast";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    const int base = 10;
+
+    BinaryenExpressionRef divider =
+      BinaryenUnary(codegen.module, BinaryenWrapInt64(),
+                    BinaryenBinary(codegen.module, BinaryenRemUInt64(), NUMBER(), CONSTANTL(base)));
+    BinaryenExpressionRef adder =
+      BinaryenBinary(codegen.module, BinaryenAddInt32(), divider, CONSTANT('0'));
+
+    BinaryenExpressionRef loop_body_list[] = {
+      BinaryenLocalSet(codegen.module, 2,
+                       BinaryenBinary(codegen.module, BinaryenSubInt32(), INDEX(), CONSTANT(1))),
+      BinaryenArraySet(codegen.module, BUFFER(), INDEX(), adder),
+      BinaryenLocalSet(
+        codegen.module, 0,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), NUMBER(), CONSTANTL(base))),
+      BinaryenBreak(codegen.module, "string.ulong_cast.loop",
+                    BinaryenBinary(codegen.module, BinaryenNeInt64(), NUMBER(), CONSTANTL(0)),
+                    NULL),
+    };
+    BinaryenExpressionRef loop_body =
+      BinaryenBlock(codegen.module, NULL, loop_body_list,
+                    sizeof(loop_body_list) / sizeof_ptr(loop_body_list), BinaryenTypeNone());
+    BinaryenExpressionRef loop = BinaryenLoop(codegen.module, "string.ulong_cast.loop", loop_body);
+
+    BinaryenExpressionRef size_cond0_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(16))),
+      BinaryenLocalSet(codegen.module, 4,
+                       BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(),
+                                      CONSTANTL(10000000000000000LL))),
+    };
+    BinaryenExpressionRef size_cond0 = BinaryenBlock(
+      codegen.module, NULL, size_cond0_body_list,
+      sizeof(size_cond0_body_list) / sizeof_ptr(size_cond0_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond1_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(8))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(100000000))),
+    };
+    BinaryenExpressionRef size_cond1 = BinaryenBlock(
+      codegen.module, NULL, size_cond1_body_list,
+      sizeof(size_cond1_body_list) / sizeof_ptr(size_cond1_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond2_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(4))),
+      BinaryenLocalSet(
+        codegen.module, 4,
+        BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(10000))),
+    };
+    BinaryenExpressionRef size_cond2 = BinaryenBlock(
+      codegen.module, NULL, size_cond2_body_list,
+      sizeof(size_cond2_body_list) / sizeof_ptr(size_cond2_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond3_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(2))),
+      BinaryenLocalSet(codegen.module, 4,
+                       BinaryenBinary(codegen.module, BinaryenDivUInt64(), TEMP(), CONSTANTL(100))),
+    };
+    BinaryenExpressionRef size_cond3 = BinaryenBlock(
+      codegen.module, NULL, size_cond3_body_list,
+      sizeof(size_cond3_body_list) / sizeof_ptr(size_cond3_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_cond4_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3,
+                       BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(1))),
+    };
+    BinaryenExpressionRef size_cond4 = BinaryenBlock(
+      codegen.module, NULL, size_cond4_body_list,
+      sizeof(size_cond4_body_list) / sizeof_ptr(size_cond4_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef size_body_list[] = {
+      BinaryenLocalSet(codegen.module, 3, CONSTANT(1)),
+      BinaryenLocalSet(codegen.module, 4, NUMBER()),
+
+      BinaryenIf(
+        codegen.module,
+        BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10000000000000000LL)),
+        size_cond0, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(100000000)),
+                 size_cond1, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10000)),
+                 size_cond2, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(100)),
+                 size_cond3, NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGeUInt64(), TEMP(), CONSTANTL(10)),
+                 size_cond4, NULL)
+    };
+    BinaryenExpressionRef size =
+      BinaryenBlock(codegen.module, NULL, size_body_list,
+                    sizeof(size_body_list) / sizeof_ptr(size_body_list), BinaryenTypeNone());
+
+    BinaryenExpressionRef body_list[] = {
+      size,
+
+      BinaryenLocalSet(codegen.module, 1,
+                       BinaryenArrayNew(codegen.module, codegen.string_heap_type, SIZE(), NULL)),
+      BinaryenLocalSet(codegen.module, 2, SIZE()),
+
+      loop,
+
+      BUFFER()
+    };
+    BinaryenExpressionRef body =
+      BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
+                    codegen.string_type);
+
+    BinaryenType params_list[] = { BinaryenTypeInt64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { codegen.string_type };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenType vars_list[] = { codegen.string_type, BinaryenTypeInt32(), BinaryenTypeInt32(),
+                                 BinaryenTypeInt64() };
+
+    BinaryenAddFunction(codegen.module, name, params, results, vars_list,
+                        sizeof(vars_list) / sizeof_ptr(vars_list), body);
+  }
+
+  return name;
+
+#undef NUMBER
+#undef BUFFER
+#undef INDEX
+#undef SIZE
+#undef TEMP
+#undef CONSTANT
+#undef CONSTANTL
+}
+
 static const char* generate_string_array_cast_function(DataType data_type, DataType list_data_type)
 {
 #define THIS() (BinaryenLocalGet(codegen.module, 0, this_type))
@@ -2142,8 +2842,20 @@ static BinaryenExpressionRef generate_string_cast_function(DataType data_type,
   case TYPE_FLOAT:
     return BinaryenCall(codegen.module, generate_string_float_cast_function(), &value, 1,
                         codegen.string_type);
+  case TYPE_DOUBLE:
+    return BinaryenCall(codegen.module, generate_string_double_cast_function(), &value, 1,
+                        codegen.string_type);
   case TYPE_INTEGER:
     return BinaryenCall(codegen.module, generate_string_int_cast_function(), &value, 1,
+                        codegen.string_type);
+  case TYPE_UNSIGNED_INTEGER:
+    return BinaryenCall(codegen.module, generate_string_uint_cast_function(), &value, 1,
+                        codegen.string_type);
+  case TYPE_LONG:
+    return BinaryenCall(codegen.module, generate_string_long_cast_function(), &value, 1,
+                        codegen.string_type);
+  case TYPE_UNSIGNED_LONG:
+    return BinaryenCall(codegen.module, generate_string_ulong_cast_function(), &value, 1,
                         codegen.string_type);
   case TYPE_CHAR:
     return BinaryenArrayNewFixed(codegen.module, codegen.string_heap_type, &value, 1);
@@ -2450,6 +3162,7 @@ static void generate_boxed_types(void)
   generate_box_heap_binaryen_type(type_builder_ref, &subtypes, DATA_TYPE(TYPE_BOOL));
   generate_box_heap_binaryen_type(type_builder_ref, &subtypes, DATA_TYPE(TYPE_CHAR));
   generate_box_heap_binaryen_type(type_builder_ref, &subtypes, DATA_TYPE(TYPE_INTEGER));
+  generate_box_heap_binaryen_type(type_builder_ref, &subtypes, DATA_TYPE(TYPE_UNSIGNED_INTEGER));
   generate_box_heap_binaryen_type(type_builder_ref, &subtypes, DATA_TYPE(TYPE_FLOAT));
 
   finalize_type_builder(&subtypes, type_builder_ref);
@@ -2616,9 +3329,15 @@ static BinaryenType data_type_to_binaryen_type(DataType data_type)
   case TYPE_BOOL:
   case TYPE_CHAR:
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
     return BinaryenTypeInt32();
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
+    return BinaryenTypeInt64();
   case TYPE_FLOAT:
     return BinaryenTypeFloat32();
+  case TYPE_DOUBLE:
+    return BinaryenTypeFloat64();
   case TYPE_STRING:
     return codegen.string_type;
   default:
@@ -2677,11 +3396,17 @@ static BinaryenExpressionRef generate_default_initialization(DataType data_type)
   switch (data_type.type)
   {
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
   case TYPE_CHAR:
   case TYPE_BOOL:
     return BinaryenConst(codegen.module, BinaryenLiteralInt32(0));
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
+    return BinaryenConst(codegen.module, BinaryenLiteralInt64(0));
   case TYPE_FLOAT:
     return BinaryenConst(codegen.module, BinaryenLiteralFloat32(0));
+  case TYPE_DOUBLE:
+    return BinaryenConst(codegen.module, BinaryenLiteralFloat64(0));
   case TYPE_FUNCTION:
   case TYPE_FUNCTION_MEMBER:
   case TYPE_FUNCTION_INTERNAL:
@@ -3235,13 +3960,34 @@ static const char* generate_int_hash_function(void)
     BinaryenType params =
       BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
 
-    BinaryenType results_list[] = { BinaryenTypeInt32() };
+    BinaryenType results_list[] = { BinaryenTypeInt64() };
     BinaryenType results =
       BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
 
-    BinaryenAddFunction(
-      codegen.module, name, params, results, NULL, 0,
-      BinaryenReturn(codegen.module, BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32())));
+    BinaryenAddFunction(codegen.module, name, params, results, NULL, 0,
+                        BinaryenUnary(codegen.module, BinaryenExtendUInt32(),
+                                      BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt32())));
+  }
+
+  return name;
+}
+
+static const char* generate_long_hash_function(void)
+{
+  const char* name = "long.hash";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenType params_list[] = { BinaryenTypeInt64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { BinaryenTypeInt64() };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenAddFunction(codegen.module, name, params, results, NULL, 0,
+                        BinaryenLocalGet(codegen.module, 0, BinaryenTypeInt64()));
   }
 
   return name;
@@ -3257,13 +4003,37 @@ static const char* generate_float_hash_function(void)
     BinaryenType params =
       BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
 
-    BinaryenType results_list[] = { BinaryenTypeInt32() };
+    BinaryenType results_list[] = { BinaryenTypeInt64() };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenAddFunction(
+      codegen.module, name, params, results, NULL, 0,
+      BinaryenUnary(codegen.module, BinaryenExtendUInt32(),
+                    BinaryenUnary(codegen.module, BinaryenReinterpretFloat32(),
+                                  BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat32()))));
+  }
+
+  return name;
+}
+
+static const char* generate_double_hash_function(void)
+{
+  const char* name = "double.hash";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenType params_list[] = { BinaryenTypeFloat64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { BinaryenTypeInt64() };
     BinaryenType results =
       BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
 
     BinaryenAddFunction(codegen.module, name, params, results, NULL, 0,
-                        BinaryenUnary(codegen.module, BinaryenReinterpretFloat32(),
-                                      BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat32())));
+                        BinaryenUnary(codegen.module, BinaryenReinterpretFloat64(),
+                                      BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat64())));
   }
 
   return name;
@@ -3286,6 +4056,28 @@ static const char* generate_float_sqrt_function(void)
     BinaryenAddFunction(codegen.module, name, params, results, NULL, 0,
                         BinaryenUnary(codegen.module, BinaryenSqrtFloat32(),
                                       BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat32())));
+  }
+
+  return name;
+}
+
+static const char* generate_double_sqrt_function(void)
+{
+  const char* name = "double.sqrt";
+
+  if (!BinaryenGetFunction(codegen.module, name))
+  {
+    BinaryenType params_list[] = { BinaryenTypeFloat64() };
+    BinaryenType params =
+      BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
+
+    BinaryenType results_list[] = { BinaryenTypeFloat64() };
+    BinaryenType results =
+      BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
+
+    BinaryenAddFunction(codegen.module, name, params, results, NULL, 0,
+                        BinaryenUnary(codegen.module, BinaryenSqrtFloat64(),
+                                      BinaryenLocalGet(codegen.module, 0, BinaryenTypeFloat64())));
   }
 
   return name;
@@ -3327,7 +4119,7 @@ static const char* generate_string_hash_function(void)
     BinaryenExpressionRef body_list[] = {
       BinaryenLocalSet(codegen.module, 2, CONSTANT(0x811C9DC5)),
       BinaryenLoop(codegen.module, "string.hash.loop", loop_body),
-      BinaryenReturn(codegen.module, HASH()),
+      BinaryenReturn(codegen.module, BinaryenUnary(codegen.module, BinaryenExtendUInt32(), HASH())),
     };
     BinaryenExpressionRef body =
       BinaryenBlock(codegen.module, NULL, body_list, sizeof(body_list) / sizeof_ptr(body_list),
@@ -3337,7 +4129,7 @@ static const char* generate_string_hash_function(void)
     BinaryenType params =
       BinaryenTypeCreate(params_list, sizeof(params_list) / sizeof_ptr(params_list));
 
-    BinaryenType results_list[] = { BinaryenTypeInt32() };
+    BinaryenType results_list[] = { BinaryenTypeInt64() };
     BinaryenType results =
       BinaryenTypeCreate(results_list, sizeof(results_list) / sizeof_ptr(results_list));
 
@@ -3587,35 +4379,36 @@ static const char* generate_alloc_function(void)
 
       BinaryenLocalSet(
         codegen.module, 2,
-        BinaryenBinary(codegen.module, BinaryenAddInt32(), RESULT(),
-                       BinaryenBinary(codegen.module, BinaryenAndInt32(),
-                                      BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(),
-                                                     CONSTANT(3)),
-                                      CONSTANT(-4)))),
+        BinaryenBinary(
+          codegen.module, BinaryenAddInt32(), RESULT(),
+          BinaryenBinary(codegen.module, BinaryenAndInt32(),
+                         BinaryenBinary(codegen.module, BinaryenAddInt32(), SIZE(), CONSTANT(3)),
+                         CONSTANT(-4)))),
 
-      BinaryenIf(codegen.module, BinaryenBinary(codegen.module, BinaryenLtUInt32(), END(), RESULT()),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenLtUInt32(), END(), RESULT()),
                  BinaryenUnreachable(codegen.module), NULL),
 
       BinaryenLocalSet(
         codegen.module, 3,
         BinaryenBinary(
           codegen.module, BinaryenSubInt32(),
-          BinaryenBinary(codegen.module, BinaryenAddInt32(),
-                         BinaryenBinary(codegen.module, BinaryenShrUInt32(),
-                                        BinaryenBinary(codegen.module, BinaryenSubInt32(), END(),
-                                                       CONSTANT(1)),
-                                        CONSTANT(16)),
-                         CONSTANT(1)),
+          BinaryenBinary(
+            codegen.module, BinaryenAddInt32(),
+            BinaryenBinary(codegen.module, BinaryenShrUInt32(),
+                           BinaryenBinary(codegen.module, BinaryenSubInt32(), END(), CONSTANT(1)),
+                           CONSTANT(16)),
+            CONSTANT(1)),
           BinaryenMemorySize(codegen.module, "0", false))),
 
-      BinaryenIf(
-        codegen.module, BinaryenBinary(codegen.module, BinaryenGtSInt32(), DELTA(), CONSTANT(0)),
-        BinaryenIf(codegen.module,
-                   BinaryenBinary(codegen.module, BinaryenEqInt32(),
-                                  BinaryenMemoryGrow(codegen.module, DELTA(), "0", false),
-                                  CONSTANT(-1)),
-                   BinaryenUnreachable(codegen.module), NULL),
-        NULL),
+      BinaryenIf(codegen.module,
+                 BinaryenBinary(codegen.module, BinaryenGtSInt32(), DELTA(), CONSTANT(0)),
+                 BinaryenIf(codegen.module,
+                            BinaryenBinary(codegen.module, BinaryenEqInt32(),
+                                           BinaryenMemoryGrow(codegen.module, DELTA(), "0", false),
+                                           CONSTANT(-1)),
+                            BinaryenUnreachable(codegen.module), NULL),
+                 NULL),
 
       BinaryenGlobalSet(codegen.module, counter_name, END()),
 
@@ -3766,10 +4559,16 @@ static const char* generate_function_internal(DataType data_type)
     function_name = generate_panic_function();
   else if (strcmp(name, "int.hash") == 0)
     function_name = generate_int_hash_function();
+  else if (strcmp(name, "long.hash") == 0)
+    function_name = generate_long_hash_function();
   else if (strcmp(name, "float.sqrt") == 0)
     function_name = generate_float_sqrt_function();
+  else if (strcmp(name, "double.sqrt") == 0)
+    function_name = generate_double_sqrt_function();
   else if (strcmp(name, "float.hash") == 0)
     function_name = generate_float_hash_function();
+  else if (strcmp(name, "double.hash") == 0)
+    function_name = generate_double_hash_function();
   else if (strcmp(name, "string.hash") == 0)
     function_name = generate_string_hash_function();
   else if (strcmp(name, "string.index_of") == 0)
@@ -3904,10 +4703,16 @@ static BinaryenExpressionRef generate_literal_expression(LiteralExpr* expression
   switch (expression->data_type.type)
   {
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
   case TYPE_CHAR:
-    return BinaryenConst(codegen.module, BinaryenLiteralInt32(expression->integer));
+    return BinaryenConst(codegen.module, BinaryenLiteralInt32((int32_t)expression->integer));
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
+    return BinaryenConst(codegen.module, BinaryenLiteralInt64((int64_t)expression->integer));
   case TYPE_FLOAT:
-    return BinaryenConst(codegen.module, BinaryenLiteralFloat32(expression->floating));
+    return BinaryenConst(codegen.module, BinaryenLiteralFloat32((float)expression->floating));
+  case TYPE_DOUBLE:
+    return BinaryenConst(codegen.module, BinaryenLiteralFloat64(expression->floating));
   case TYPE_BOOL:
     return BinaryenConst(codegen.module, BinaryenLiteralInt32(expression->boolean));
   case TYPE_NULL:
@@ -3930,10 +4735,15 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
   switch (expression->op.type)
   {
   case TOKEN_PLUS:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = BinaryenAddInt32();
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenAddInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenAddFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenAddFloat64();
     else if (data_type.type == TYPE_STRING)
     {
       const char prefix[] = "string.concat";
@@ -3988,10 +4798,15 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
 
     break;
   case TOKEN_MINUS:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = BinaryenSubInt32();
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenSubInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenSubFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenSubFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4008,10 +4823,15 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
 
     break;
   case TOKEN_STAR:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_CHAR)
       op = BinaryenMulInt32();
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenMulInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenMulFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenMulFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4030,8 +4850,16 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
   case TOKEN_SLASH:
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
       op = BinaryenDivSInt32();
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = BinaryenDivUInt32();
+    else if (data_type.type == TYPE_LONG)
+      op = BinaryenDivSInt64();
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenDivUInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenDivFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenDivFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4057,22 +4885,52 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     switch (expression->op.type)
     {
     case TOKEN_PERCENT:
-      op = BinaryenRemSInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = BinaryenRemSInt32();
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = BinaryenRemUInt32();
+      else if (data_type.type == TYPE_LONG)
+        op = BinaryenRemSInt64();
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenRemUInt64();
       break;
     case TOKEN_AMPERSAND:
-      op = BinaryenAndInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+          data_type.type == TYPE_CHAR)
+        op = BinaryenAndInt32();
+      else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenAndInt64();
       break;
     case TOKEN_PIPE:
-      op = BinaryenOrInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+          data_type.type == TYPE_CHAR)
+        op = BinaryenOrInt32();
+      else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenOrInt64();
       break;
     case TOKEN_CARET:
-      op = BinaryenXorInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+          data_type.type == TYPE_CHAR)
+        op = BinaryenXorInt32();
+      else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenXorInt64();
       break;
     case TOKEN_LESS_LESS:
-      op = BinaryenShlInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+          data_type.type == TYPE_CHAR)
+        op = BinaryenShlInt32();
+      else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenShlInt64();
       break;
     case TOKEN_GREATER_GREATER:
-      op = BinaryenShrUInt32();
+      if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_CHAR)
+        op = BinaryenShrSInt32();
+      else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+        op = BinaryenShrUInt32();
+      else if (data_type.type == TYPE_LONG)
+        op = BinaryenShrSInt64();
+      else if (data_type.type == TYPE_UNSIGNED_LONG)
+        op = BinaryenShrUInt64();
       break;
     default:
       UNREACHABLE("Unknown operator");
@@ -4089,18 +4947,24 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
       generate_debug_info(expression->op, call, codegen.function);
       return call;
     }
-    else if (data_type.type != TYPE_INTEGER && data_type.type != TYPE_CHAR)
+    else if (data_type.type != TYPE_INTEGER && data_type.type != TYPE_UNSIGNED_INTEGER &&
+             data_type.type != TYPE_LONG && data_type.type != TYPE_UNSIGNED_LONG &&
+             data_type.type != TYPE_CHAR)
       UNREACHABLE("Unsupported binary type for %, &, |, ^, <<, >>");
 
     break;
   }
 
   case TOKEN_EQUAL_EQUAL:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
-        data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_BOOL || data_type.type == TYPE_CHAR)
       op = BinaryenEqInt32();
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenEqInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenEqFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenEqFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       FuncStmt* function = expression->function;
@@ -4129,11 +4993,15 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     break;
 
   case TOKEN_BANG_EQUAL:
-    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
-        data_type.type == TYPE_CHAR)
+    if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+        data_type.type == TYPE_BOOL || data_type.type == TYPE_CHAR)
       op = BinaryenNeInt32();
+    else if (data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenNeInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenNeFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenNeFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       FuncStmt* function = expression->function;
@@ -4168,8 +5036,16 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = BinaryenLeSInt32();
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = BinaryenLeUInt32();
+    else if (data_type.type == TYPE_LONG)
+      op = BinaryenLeSInt64();
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenLeUInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenLeFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenLeFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4190,8 +5066,16 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = BinaryenGeSInt32();
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = BinaryenGeUInt32();
+    else if (data_type.type == TYPE_LONG)
+      op = BinaryenGeSInt64();
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenGeUInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenGeFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenGeFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4212,8 +5096,16 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = BinaryenLtSInt32();
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = BinaryenLtUInt32();
+    else if (data_type.type == TYPE_LONG)
+      op = BinaryenLtSInt64();
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenLtUInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenLtFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenLtFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4234,8 +5126,16 @@ static BinaryenExpressionRef generate_binary_expression(BinaryExpr* expression)
     if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_BOOL ||
         data_type.type == TYPE_CHAR)
       op = BinaryenGtSInt32();
+    else if (data_type.type == TYPE_UNSIGNED_INTEGER)
+      op = BinaryenGtUInt32();
+    else if (data_type.type == TYPE_LONG)
+      op = BinaryenGtSInt64();
+    else if (data_type.type == TYPE_UNSIGNED_LONG)
+      op = BinaryenGtUInt64();
     else if (data_type.type == TYPE_FLOAT)
       op = BinaryenGtFloat32();
+    else if (data_type.type == TYPE_DOUBLE)
+      op = BinaryenGtFloat64();
     else if (data_type.type == TYPE_OBJECT)
     {
       BinaryenExpressionRef operands[] = { left, right };
@@ -4311,18 +5211,31 @@ static BinaryenExpressionRef generate_unary_expression(UnaryExpr* expression)
   switch (expression->op.type)
   {
   case TOKEN_TILDE:
-    if (expression->data_type.type == TYPE_INTEGER)
+    if (expression->data_type.type == TYPE_INTEGER ||
+        expression->data_type.type == TYPE_UNSIGNED_INTEGER)
       return BinaryenBinary(codegen.module, BinaryenXorInt32(), value,
                             BinaryenConst(codegen.module, BinaryenLiteralInt32(0xFFFFFFFF)));
+    else if (expression->data_type.type == TYPE_LONG ||
+             expression->data_type.type == TYPE_UNSIGNED_LONG)
+      return BinaryenBinary(
+        codegen.module, BinaryenXorInt64(), value,
+        BinaryenConst(codegen.module, BinaryenLiteralInt64(0xFFFFFFFFFFFFFFFF)));
     else
       UNREACHABLE("Unsupported unary type for ~");
 
   case TOKEN_MINUS:
-    if (expression->data_type.type == TYPE_INTEGER)
+    if (expression->data_type.type == TYPE_INTEGER ||
+        expression->data_type.type == TYPE_UNSIGNED_INTEGER)
       return BinaryenBinary(codegen.module, BinaryenSubInt32(),
                             BinaryenConst(codegen.module, BinaryenLiteralInt32(0)), value);
+    else if (expression->data_type.type == TYPE_LONG ||
+             expression->data_type.type == TYPE_UNSIGNED_LONG)
+      return BinaryenBinary(codegen.module, BinaryenSubInt64(),
+                            BinaryenConst(codegen.module, BinaryenLiteralInt64(0)), value);
     else if (expression->data_type.type == TYPE_FLOAT)
       return BinaryenUnary(codegen.module, BinaryenNegFloat32(), value);
+    else if (expression->data_type.type == TYPE_DOUBLE)
+      return BinaryenUnary(codegen.module, BinaryenNegFloat64(), value);
     else
       UNREACHABLE("Unsupported unary type for -");
 
@@ -4374,18 +5287,17 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
 {
   BinaryenExpressionRef value = generate_expression(expression->expr);
 
-  if (expression->to_data_type.type == TYPE_FLOAT &&
-      expression->from_data_type.type == TYPE_INTEGER)
-  {
-    return BinaryenUnary(codegen.module, BinaryenConvertSInt32ToFloat32(), value);
-  }
-  else if (expression->to_data_type.type == TYPE_STRING)
+  if (expression->to_data_type.type == TYPE_STRING)
   {
     switch (expression->from_data_type.type)
     {
     case TYPE_BOOL:
     case TYPE_FLOAT:
+    case TYPE_DOUBLE:
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
     case TYPE_CHAR:
     case TYPE_ARRAY:
     case TYPE_OBJECT:
@@ -4443,8 +5355,35 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
     case TYPE_BOOL:
     case TYPE_INTEGER:
       return BinaryenUnary(codegen.module, BinaryenConvertSInt32ToFloat32(), value);
+    case TYPE_UNSIGNED_INTEGER:
+      return BinaryenUnary(codegen.module, BinaryenConvertUInt32ToFloat32(), value);
+    case TYPE_LONG:
+      return BinaryenUnary(codegen.module, BinaryenConvertSInt64ToFloat32(), value);
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenUnary(codegen.module, BinaryenConvertUInt64ToFloat32(), value);
+    case TYPE_DOUBLE:
+      return BinaryenUnary(codegen.module, BinaryenDemoteFloat64(), value);
     case TYPE_ANY:
       return generate_any_to_type_cast(value, expression->to_data_type, expression->type.token);
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_DOUBLE)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_BOOL:
+    case TYPE_INTEGER:
+      return BinaryenUnary(codegen.module, BinaryenConvertSInt32ToFloat64(), value);
+    case TYPE_UNSIGNED_INTEGER:
+      return BinaryenUnary(codegen.module, BinaryenConvertUInt32ToFloat64(), value);
+    case TYPE_LONG:
+      return BinaryenUnary(codegen.module, BinaryenConvertSInt64ToFloat64(), value);
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenUnary(codegen.module, BinaryenConvertUInt64ToFloat64(), value);
+    case TYPE_FLOAT:
+      return BinaryenUnary(codegen.module, BinaryenPromoteFloat32(), value);
     default:
       break;
     }
@@ -4454,7 +5393,13 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
     switch (expression->from_data_type.type)
     {
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
       return BinaryenBinary(codegen.module, BinaryenAndInt32(), value,
+                            BinaryenConst(codegen.module, BinaryenLiteralInt32(0xFF)));
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenBinary(codegen.module, BinaryenAndInt32(),
+                            BinaryenUnary(codegen.module, BinaryenWrapInt64(), value),
                             BinaryenConst(codegen.module, BinaryenLiteralInt32(0xFF)));
     case TYPE_ANY:
       return generate_any_to_type_cast(value, expression->to_data_type, expression->type.token);
@@ -4466,13 +5411,80 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
   {
     switch (expression->from_data_type.type)
     {
+    case TYPE_UNSIGNED_INTEGER:
     case TYPE_CHAR:
     case TYPE_BOOL:
       return value;
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenUnary(codegen.module, BinaryenWrapInt64(), value);
     case TYPE_FLOAT:
       return BinaryenUnary(codegen.module, BinaryenTruncSatSFloat32ToInt32(), value);
+    case TYPE_DOUBLE:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatSFloat64ToInt32(), value);
     case TYPE_ANY:
       return generate_any_to_type_cast(value, expression->to_data_type, expression->type.token);
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_UNSIGNED_INTEGER)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      return value;
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenUnary(codegen.module, BinaryenWrapInt64(), value);
+    case TYPE_FLOAT:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatUFloat32ToInt32(), value);
+    case TYPE_DOUBLE:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatUFloat64ToInt32(), value);
+    case TYPE_ANY:
+      return generate_any_to_type_cast(value, expression->to_data_type, expression->type.token);
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_LONG)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+      return BinaryenUnary(codegen.module, BinaryenExtendSInt32(), value);
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      return BinaryenUnary(codegen.module, BinaryenExtendUInt32(), value);
+    case TYPE_UNSIGNED_LONG:
+      return value;
+    case TYPE_FLOAT:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatSFloat32ToInt64(), value);
+    case TYPE_DOUBLE:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatSFloat64ToInt64(), value);
+    default:
+      break;
+    }
+  }
+  else if (expression->to_data_type.type == TYPE_UNSIGNED_LONG)
+  {
+    switch (expression->from_data_type.type)
+    {
+    case TYPE_INTEGER:
+      return BinaryenUnary(codegen.module, BinaryenExtendSInt32(), value);
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+      return BinaryenUnary(codegen.module, BinaryenExtendUInt32(), value);
+    case TYPE_LONG:
+      return value;
+    case TYPE_FLOAT:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatUFloat32ToInt64(), value);
+    case TYPE_DOUBLE:
+      return BinaryenUnary(codegen.module, BinaryenTruncSatUFloat64ToInt64(), value);
     default:
       break;
     }
@@ -4484,9 +5496,17 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
     case TYPE_FLOAT:
       return BinaryenBinary(codegen.module, BinaryenNeFloat32(), value,
                             BinaryenConst(codegen.module, BinaryenLiteralFloat32(0.0f)));
+    case TYPE_DOUBLE:
+      return BinaryenBinary(codegen.module, BinaryenNeFloat64(), value,
+                            BinaryenConst(codegen.module, BinaryenLiteralFloat64(0.0)));
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
       return BinaryenBinary(codegen.module, BinaryenNeInt32(), value,
                             BinaryenConst(codegen.module, BinaryenLiteralInt32(0)));
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      return BinaryenBinary(codegen.module, BinaryenNeInt64(), value,
+                            BinaryenConst(codegen.module, BinaryenLiteralInt64(0)));
     case TYPE_STRING:
       return BinaryenBinary(codegen.module, BinaryenNeInt32(),
                             BinaryenArrayLen(codegen.module, value),
@@ -4521,6 +5541,7 @@ static BinaryenExpressionRef generate_cast_expression(CastExpr* expression)
     case TYPE_BOOL:
     case TYPE_CHAR:
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
     case TYPE_FLOAT:
     case TYPE_FUNCTION:
     case TYPE_FUNCTION_MEMBER:
@@ -4717,19 +5738,28 @@ static BinaryenExpressionRef generate_assignment_expression(AssignExpr* expressi
     }
     else
     {
+      if (expression->target->index.index_data_type.type == TYPE_INTEGER ||
+          expression->target->index.index_data_type.type == TYPE_UNSIGNED_INTEGER)
+      {
+        index = BinaryenUnary(codegen.module, BinaryenExtendUInt32(), index);
+      }
+
       BinaryenExpressionRef array =
         BinaryenStructGet(codegen.module, 0, ref, BinaryenTypeAuto(), false);
-      BinaryenExpressionRef length = BinaryenStructGet(
-        codegen.module, 1, BinaryenExpressionCopy(ref, codegen.module), BinaryenTypeInt32(), false);
+      BinaryenExpressionRef length = BinaryenUnary(
+        codegen.module, BinaryenExtendUInt32(),
+        BinaryenStructGet(codegen.module, 1, BinaryenExpressionCopy(ref, codegen.module),
+                          BinaryenTypeInt32(), false));
       BinaryenExpressionRef bounded_index = BinaryenSelect(
-        codegen.module, BinaryenBinary(codegen.module, BinaryenLtSInt32(), index, length),
-        BinaryenExpressionCopy(index, codegen.module),
+        codegen.module, BinaryenBinary(codegen.module, BinaryenLtUInt64(), index, length),
+        BinaryenUnary(codegen.module, BinaryenWrapInt64(),
+                      BinaryenExpressionCopy(index, codegen.module)),
         BinaryenConst(codegen.module, BinaryenLiteralInt32(-1)));
 
       BinaryenExpressionRef list[] = {
         BinaryenArraySet(codegen.module, array, bounded_index, value),
         BinaryenArrayGet(codegen.module, BinaryenExpressionCopy(array, codegen.module),
-                         BinaryenExpressionCopy(index, codegen.module), type, false),
+                         BinaryenExpressionCopy(bounded_index, codegen.module), type, false),
       };
 
       generate_debug_info(expression->target->index.index_token, list[0], codegen.function);
@@ -4843,19 +5873,43 @@ static BinaryenExpressionRef generate_index_expression(IndexExpr* expression)
   switch (expression->expr_data_type.type)
   {
   case TYPE_STRING: {
-    BinaryenExpressionRef get = BinaryenArrayGet(codegen.module, ref, index, type, false);
+    if (expression->index_data_type.type == TYPE_INTEGER ||
+        expression->index_data_type.type == TYPE_UNSIGNED_INTEGER)
+    {
+      index = BinaryenUnary(codegen.module, BinaryenExtendUInt32(), index);
+    }
+
+    BinaryenExpressionRef length =
+      BinaryenUnary(codegen.module, BinaryenExtendUInt32(),
+                    BinaryenArrayLen(codegen.module, BinaryenExpressionCopy(ref, codegen.module)));
+    BinaryenExpressionRef bounded_index = BinaryenSelect(
+      codegen.module, BinaryenBinary(codegen.module, BinaryenLtUInt64(), index, length),
+      BinaryenUnary(codegen.module, BinaryenWrapInt64(),
+                    BinaryenExpressionCopy(index, codegen.module)),
+      BinaryenConst(codegen.module, BinaryenLiteralInt32(-1)));
+
+    BinaryenExpressionRef get = BinaryenArrayGet(codegen.module, ref, bounded_index, type, false);
 
     generate_debug_info(expression->index_token, get, codegen.function);
     return get;
   }
   case TYPE_ARRAY: {
+    if (expression->index_data_type.type == TYPE_INTEGER ||
+        expression->index_data_type.type == TYPE_UNSIGNED_INTEGER)
+    {
+      index = BinaryenUnary(codegen.module, BinaryenExtendUInt32(), index);
+    }
+
     BinaryenExpressionRef array =
       BinaryenStructGet(codegen.module, 0, ref, BinaryenTypeAuto(), false);
-    BinaryenExpressionRef length = BinaryenStructGet(
-      codegen.module, 1, BinaryenExpressionCopy(ref, codegen.module), BinaryenTypeInt32(), false);
+    BinaryenExpressionRef length = BinaryenUnary(
+      codegen.module, BinaryenExtendUInt32(),
+      BinaryenStructGet(codegen.module, 1, BinaryenExpressionCopy(ref, codegen.module),
+                        BinaryenTypeInt32(), false));
     BinaryenExpressionRef bounded_index = BinaryenSelect(
-      codegen.module, BinaryenBinary(codegen.module, BinaryenLtSInt32(), index, length),
-      BinaryenExpressionCopy(index, codegen.module),
+      codegen.module, BinaryenBinary(codegen.module, BinaryenLtUInt64(), index, length),
+      BinaryenUnary(codegen.module, BinaryenWrapInt64(),
+                    BinaryenExpressionCopy(index, codegen.module)),
       BinaryenConst(codegen.module, BinaryenLiteralInt32(-1)));
 
     BinaryenExpressionRef get = BinaryenArrayGet(codegen.module, array, bounded_index, type, false);
@@ -4920,12 +5974,32 @@ static BinaryenExpressionRef generate_is_expression(IsExpr* expression)
 
   switch (expression->expr_data_type.type)
   {
-  case TYPE_ANY:
-    return BinaryenSelect(codegen.module, BinaryenRefIsNull(codegen.module, ref),
-                          BinaryenConst(codegen.module, BinaryenLiteralInt32(0)),
-                          BinaryenRefTest(codegen.module,
-                                          BinaryenExpressionCopy(ref, codegen.module),
-                                          data_type_to_binaryen_type(expression->is_data_type)));
+  case TYPE_ANY: {
+    if (expression->is_data_type.type == TYPE_ANY)
+    {
+      return BinaryenUnary(codegen.module, BinaryenEqZInt32(),
+                           BinaryenRefIsNull(codegen.module, ref));
+    }
+
+    bool boxed = expression->is_data_type.type != TYPE_STRING &&
+                 expression->is_data_type.type != TYPE_ARRAY &&
+                 expression->is_data_type.type != TYPE_OBJECT;
+
+    BinaryenType heap_type = data_type_to_binaryen_type(expression->is_data_type);
+    if (boxed)
+    {
+      ArrayTypeBuilderSubtype subtypes;
+      array_init(&subtypes);
+
+      heap_type = BinaryenTypeFromHeapType(
+        generate_box_heap_binaryen_type(NULL, &subtypes, expression->is_data_type), true);
+    }
+
+    return BinaryenSelect(
+      codegen.module, BinaryenRefIsNull(codegen.module, ref),
+      BinaryenConst(codegen.module, BinaryenLiteralInt32(0)),
+      BinaryenRefTest(codegen.module, BinaryenExpressionCopy(ref, codegen.module), heap_type));
+  }
   default:
     UNREACHABLE("Unexpected expression data type");
   }

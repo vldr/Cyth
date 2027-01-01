@@ -1465,10 +1465,9 @@ static inline int ftoa_generic_ftoa(uint8_t* dst, int cap, double val, int bit_s
   return ftoa_format_digits(dst, cap, neg, &digs, prec);
 }
 
-static inline int ftoa(uint8_t* dst, int cap, double val)
+static inline int ftoa(uint8_t* dst, const int cap, const int bits, double val)
 {
-  const int bit_size = ((val < 0.0 ? -val : val) < 16777216.0) ? 32 : 64;
-  return ftoa_generic_ftoa(dst, cap, val, bit_size);
+  return ftoa_generic_ftoa(dst, cap, val, bits);
 }
 
 #undef FTOA_FLOAT32_MANTBITS

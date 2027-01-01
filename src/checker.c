@@ -62,8 +62,6 @@ static bool analyze_statement(Stmt* statement);
 static bool analyze_statements(ArrayStmt statements);
 
 static bool autocast(Expr** expression, DataType* from, DataType* to);
-static bool autocast_int_literal_to_float_literal(Expr** expression, DataType* from, DataType* to);
-static bool autocast_int_literal_to_char_literal(Expr** expression, DataType* from, DataType* to);
 
 static const char* data_type_token_to_string(DataTypeToken type, ArrayChar* string);
 static DataType data_type_token_to_data_type(DataTypeToken type);
@@ -233,9 +231,9 @@ static void error_not_indexable_missing_overload(Token token, DataType index_dat
                          data_type_to_string(index_data_type)));
 }
 
-static void error_index_not_an_int(Token token)
+static void error_index_not_an_integral(Token token)
 {
-  error(token, "The index must be of type 'int'.");
+  error(token, "The index must be an 'int', 'uint', 'long' or 'ulong'.");
 }
 
 static void error_not_assignable(Token token)
@@ -523,8 +521,16 @@ const char* data_type_to_string(DataType data_type)
     return "char";
   case TYPE_INTEGER:
     return "int";
+  case TYPE_UNSIGNED_INTEGER:
+    return "uint";
+  case TYPE_LONG:
+    return "long";
+  case TYPE_UNSIGNED_LONG:
+    return "ulong";
   case TYPE_FLOAT:
     return "float";
+  case TYPE_DOUBLE:
+    return "double";
   case TYPE_STRING:
     return "string";
   case TYPE_ALIAS:
@@ -761,8 +767,9 @@ bool nullable_data_type(DataType data_type)
 bool boolable_data_type(DataType data_type)
 {
   return nullable_data_type(data_type) || data_type.type == TYPE_ARRAY ||
-         data_type.type == TYPE_INTEGER || data_type.type == TYPE_STRING ||
-         data_type.type == TYPE_BOOL;
+         data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+         data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG ||
+         data_type.type == TYPE_STRING || data_type.type == TYPE_BOOL;
 }
 
 bool assignable_to_any(DataType destination, DataType source)
@@ -788,27 +795,28 @@ bool assignable_to_any(DataType destination, DataType source)
   return false;
 }
 
-bool assignable_data_type(bool permissive, DataType destination, DataType source)
+bool assignable_data_type(DataType destination, DataType source)
 {
-  if (destination.type == TYPE_ANY && permissive)
+  switch (destination.type)
+  {
+  case TYPE_ANY:
     return assignable_to_any(destination, source);
 
-  if (destination.type == TYPE_FLOAT && permissive)
-    return source.type == TYPE_INTEGER;
-
-  if (destination.type == TYPE_CHAR && permissive)
-    return source.type == TYPE_INTEGER;
-
-  if (destination.type == TYPE_OBJECT)
+  case TYPE_OBJECT:
+  case TYPE_FUNCTION_POINTER:
     return source.type == TYPE_NULL;
 
-  if (destination.type == TYPE_FUNCTION_POINTER)
-    return source.type == TYPE_NULL;
-
-  if (destination.type == TYPE_INTEGER)
+  case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
+  case TYPE_UNSIGNED_LONG:
     return source.type == TYPE_CHAR;
 
-  return false;
+  case TYPE_LONG:
+    return source.type == TYPE_INTEGER || source.type == TYPE_CHAR;
+
+  default:
+    return false;
+  }
 }
 
 int size_data_type(DataType data_type)
@@ -816,24 +824,37 @@ int size_data_type(DataType data_type)
   switch (data_type.type)
   {
   case TYPE_VOID:
+  case TYPE_NULL:
+  case TYPE_ALIAS:
+  case TYPE_FUNCTION:
+  case TYPE_FUNCTION_MEMBER:
+  case TYPE_FUNCTION_INTERNAL:
+  case TYPE_FUNCTION_TEMPLATE:
+  case TYPE_FUNCTION_GROUP:
+  case TYPE_PROTOTYPE:
+  case TYPE_PROTOTYPE_TEMPLATE:
     return 1;
   case TYPE_BOOL:
     return sizeof(bool);
   case TYPE_CHAR:
     return sizeof(char);
   case TYPE_INTEGER:
+  case TYPE_UNSIGNED_INTEGER:
     return sizeof(int);
   case TYPE_FLOAT:
     return sizeof(float);
+  case TYPE_DOUBLE:
+    return sizeof(double);
   case TYPE_STRING:
   case TYPE_OBJECT:
   case TYPE_ARRAY:
   case TYPE_ANY:
   case TYPE_FUNCTION_POINTER:
-    return sizeof(uintptr_t);
-  default:
-    UNREACHABLE("Unexpected data type size");
+  case TYPE_LONG:
+  case TYPE_UNSIGNED_LONG:
+    return sizeof(uint64_t);
   }
+  UNREACHABLE("Unexpected data type size");
 }
 
 DataType array_data_type_element(DataType array_data_type)
@@ -856,8 +877,160 @@ DataType array_data_type_element(DataType array_data_type)
   }
 }
 
+static bool is_int_data_type(DataType data_type)
+{
+  return data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+         data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG;
+}
+
+static bool is_float_data_type(DataType data_type)
+{
+  return data_type.type == TYPE_FLOAT || data_type.type == TYPE_DOUBLE;
+}
+
+static bool can_retype_literal(Expr* expr, DataType target)
+{
+  switch (expr->type)
+  {
+  case EXPR_LITERAL: {
+    DataType from = expr->literal.data_type;
+    if (from.type == target.type)
+      return true;
+
+    if (is_int_data_type(from))
+    {
+      uint64_t value = expr->literal.integer;
+
+      switch (target.type)
+      {
+      case TYPE_CHAR:
+        return value <= UINT8_MAX;
+
+      case TYPE_INTEGER:
+        return value <= INT32_MAX;
+
+      case TYPE_UNSIGNED_INTEGER:
+        return value <= UINT32_MAX;
+
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
+        return true;
+
+      case TYPE_FLOAT:
+      case TYPE_DOUBLE:
+        return true;
+
+      default:
+        return false;
+      }
+    }
+
+    if (from.type == TYPE_FLOAT)
+      return target.type == TYPE_DOUBLE;
+
+    return false;
+  }
+
+  case EXPR_GROUP:
+    return can_retype_literal(expr->group.expr, target);
+
+  case EXPR_UNARY:
+    if (expr->unary.op.type == TOKEN_MINUS)
+      return (is_int_data_type(target) || is_float_data_type(target)) &&
+             can_retype_literal(expr->unary.expr, target);
+
+    if (expr->unary.op.type == TOKEN_TILDE)
+      return is_int_data_type(target) && can_retype_literal(expr->unary.expr, target);
+
+    return false;
+
+  case EXPR_BINARY:
+    if (expr->binary.function != NULL)
+      return false;
+
+    switch (expr->binary.op.type)
+    {
+    case TOKEN_PLUS:
+    case TOKEN_MINUS:
+    case TOKEN_STAR:
+    case TOKEN_SLASH:
+      if (!is_int_data_type(target) && !is_float_data_type(target))
+        return false;
+
+      break;
+    case TOKEN_PERCENT:
+    case TOKEN_AMPERSAND:
+    case TOKEN_PIPE:
+    case TOKEN_CARET:
+    case TOKEN_LESS_LESS:
+    case TOKEN_GREATER_GREATER:
+      if (!is_int_data_type(target))
+        return false;
+      break;
+
+    default:
+      return false;
+    }
+
+    return can_retype_literal(expr->binary.left, target) &&
+           can_retype_literal(expr->binary.right, target);
+
+  case EXPR_IF:
+    return can_retype_literal(expr->cond.left, target) &&
+           can_retype_literal(expr->cond.right, target);
+
+  default:
+    return false;
+  }
+}
+
+static void retype_literal(Expr* expr, DataType target)
+{
+  switch (expr->type)
+  {
+  case EXPR_LITERAL:
+    if (is_int_data_type(expr->literal.data_type) && is_float_data_type(target))
+      expr->literal.floating = (double)expr->literal.integer;
+
+    expr->literal.data_type = target;
+    break;
+
+  case EXPR_GROUP:
+    retype_literal(expr->group.expr, target);
+
+    expr->group.data_type = target;
+    break;
+
+  case EXPR_UNARY:
+    retype_literal(expr->unary.expr, target);
+
+    expr->unary.data_type = target;
+    break;
+
+  case EXPR_BINARY:
+    retype_literal(expr->binary.left, target);
+    retype_literal(expr->binary.right, target);
+
+    expr->binary.left_data_type = target;
+    expr->binary.right_data_type = target;
+    expr->binary.return_data_type = target;
+    break;
+
+  case EXPR_IF:
+    retype_literal(expr->cond.left, target);
+    retype_literal(expr->cond.right, target);
+
+    expr->cond.data_type = target;
+    break;
+
+  default:
+    UNREACHABLE("Unexpected retype expression");
+  }
+}
+
 static void data_type_inference(Expr** source_expression, DataType* source, DataType* target)
 {
+
   if (source->type == TYPE_ARRAY && source->array.data_type->type == TYPE_VOID)
   {
     if (target->type != TYPE_ARRAY)
@@ -878,7 +1051,7 @@ static void data_type_inference(Expr** source_expression, DataType* source, Data
       data_type_inference(&source->array.values.elems[i], &data_type, &element_data_type);
 
       if (!equal_data_type(element_data_type, data_type) &&
-          !assignable_data_type(false, element_data_type, data_type))
+          !assignable_data_type(element_data_type, data_type))
       {
         error_type_mismatch(token, element_data_type, data_type);
         checker.error = false;
@@ -890,17 +1063,23 @@ static void data_type_inference(Expr** source_expression, DataType* source, Data
   {
     *source->null_function = true;
   }
+  else if (source_expression && *source_expression && !equal_data_type(*source, *target) &&
+           can_retype_literal(*source_expression, *target))
+  {
+    retype_literal(*source_expression, *target);
+    *source = *target;
+  }
   else if (target->type == TYPE_ANY && assignable_to_any(*target, *source))
   {
     autocast(source_expression, source, target);
   }
-  else if (source->type == TYPE_INTEGER && target->type == TYPE_FLOAT)
+  else if ((target->type == TYPE_LONG && source->type == TYPE_INTEGER) ||
+           (target->type == TYPE_INTEGER && source->type == TYPE_CHAR) ||
+           (target->type == TYPE_UNSIGNED_INTEGER && source->type == TYPE_CHAR) ||
+           (target->type == TYPE_LONG && source->type == TYPE_CHAR) ||
+           (target->type == TYPE_UNSIGNED_LONG && source->type == TYPE_CHAR))
   {
-    autocast_int_literal_to_float_literal(source_expression, source, target);
-  }
-  else if (source->type == TYPE_INTEGER && target->type == TYPE_CHAR)
-  {
-    autocast_int_literal_to_char_literal(source_expression, source, target);
+    autocast(source_expression, source, target);
   }
 }
 
@@ -914,8 +1093,16 @@ static DataType token_to_data_type(Token token)
     return DATA_TYPE(TYPE_VOID);
   case TOKEN_IDENTIFIER_INT:
     return DATA_TYPE(TYPE_INTEGER);
+  case TOKEN_IDENTIFIER_UINT:
+    return DATA_TYPE(TYPE_UNSIGNED_INTEGER);
+  case TOKEN_IDENTIFIER_LONG:
+    return DATA_TYPE(TYPE_LONG);
+  case TOKEN_IDENTIFIER_ULONG:
+    return DATA_TYPE(TYPE_UNSIGNED_LONG);
   case TOKEN_IDENTIFIER_FLOAT:
     return DATA_TYPE(TYPE_FLOAT);
+  case TOKEN_IDENTIFIER_DOUBLE:
+    return DATA_TYPE(TYPE_DOUBLE);
   case TOKEN_IDENTIFIER_CHAR:
     return DATA_TYPE(TYPE_CHAR);
   case TOKEN_IDENTIFIER_STRING:
@@ -1444,87 +1631,6 @@ static bool autocast(Expr** expression, DataType* from, DataType* to)
   return true;
 }
 
-static bool autocast_int_literal_to_float_literal(Expr** expression, DataType* from, DataType* to)
-{
-  if (expression == NULL)
-    return true;
-
-  Expr* expr = *expression;
-  if (expr->type == EXPR_LITERAL)
-  {
-    if (expr->literal.data_type.type == TYPE_INTEGER)
-    {
-      expr->literal.data_type = DATA_TYPE(TYPE_FLOAT);
-      expr->literal.floating = (float)expr->literal.integer;
-
-      *from = *to;
-      return true;
-    }
-    else if (expr->literal.data_type.type == TYPE_FLOAT)
-    {
-      *from = *to;
-      return true;
-    }
-  }
-  else if (expr->type == EXPR_UNARY)
-  {
-    if (autocast_int_literal_to_float_literal(&expr->unary.expr, from, to))
-    {
-      expr->unary.data_type = DATA_TYPE(TYPE_FLOAT);
-      *from = *to;
-
-      return true;
-    }
-  }
-  else if (expr->type == EXPR_GROUP)
-  {
-    if (autocast_int_literal_to_float_literal(&expr->group.expr, from, to))
-    {
-      expr->group.data_type = DATA_TYPE(TYPE_FLOAT);
-      *from = *to;
-
-      return true;
-    }
-  }
-
-  return false;
-}
-
-static bool autocast_int_literal_to_char_literal(Expr** expression, DataType* from, DataType* to)
-{
-  if (expression == NULL)
-    return true;
-
-  Expr* expr = *expression;
-  if (expr->type == EXPR_LITERAL)
-  {
-    if (expr->literal.data_type.type == TYPE_INTEGER && expr->literal.integer <= 0xFF)
-    {
-      expr->literal.data_type = DATA_TYPE(TYPE_CHAR);
-
-      *from = *to;
-      return true;
-    }
-    else if (expr->literal.data_type.type == TYPE_CHAR)
-    {
-      *from = *to;
-      return true;
-    }
-  }
-  else if (expr->type == EXPR_GROUP)
-  {
-    if (autocast_int_literal_to_char_literal(&expr->group.expr, from, to))
-    {
-      expr->group.data_type = DATA_TYPE(TYPE_CHAR);
-      *from = *to;
-
-      return true;
-    }
-  }
-
-  return false;
-}
-
 static bool upcast_boolable_to_bool(BinaryExpr* expression, DataType* left, DataType* right,
                                     DataType from)
 {
@@ -1537,8 +1643,8 @@ static bool upcast_boolable_to_bool(BinaryExpr* expression, DataType* left, Data
   return upcast(expression, left, right, from, DATA_TYPE(TYPE_BOOL));
 }
 
-static void expand_function_group(DataType* data_type, DataType* argument_data_types,
-                                  unsigned int number_of_arguments)
+static void expand_function_group(DataType* data_type, Expr** arguments,
+                                  DataType* argument_data_types, unsigned int number_of_arguments)
 {
   if (data_type->type == TYPE_FUNCTION_GROUP)
   {
@@ -1565,7 +1671,8 @@ static void expand_function_group(DataType* data_type, DataType* argument_data_t
             DataType parameter_data_type = function->parameters.elems[i]->data_type;
 
             if (!equal_data_type(parameter_data_type, argument_data_type) &&
-                !assignable_data_type(true, parameter_data_type, argument_data_type))
+                !assignable_data_type(parameter_data_type, argument_data_type) &&
+                !can_retype_literal(arguments[i - offset], parameter_data_type))
             {
               match = false;
               break;
@@ -2203,6 +2310,7 @@ static void init_any_statement_body(AnyStmt* statement)
     case TYPE_BOOL:
     case TYPE_CHAR:
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
     case TYPE_FLOAT:
     case TYPE_STRING:
     case TYPE_ARRAY:
@@ -2282,6 +2390,9 @@ static DataType check_cast_expression(CastExpr* expression)
       {
       case TYPE_CHAR:
       case TYPE_INTEGER:
+      case TYPE_UNSIGNED_INTEGER:
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
       case TYPE_STRING:
         valid = true;
         break;
@@ -2296,11 +2407,18 @@ static DataType check_cast_expression(CastExpr* expression)
 
       break;
     case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
       switch (expression->to_data_type.type)
       {
       case TYPE_INTEGER:
+      case TYPE_UNSIGNED_INTEGER:
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
       case TYPE_BOOL:
       case TYPE_FLOAT:
+      case TYPE_DOUBLE:
       case TYPE_STRING:
       case TYPE_CHAR:
         valid = true;
@@ -2316,11 +2434,16 @@ static DataType check_cast_expression(CastExpr* expression)
 
       break;
     case TYPE_FLOAT:
+    case TYPE_DOUBLE:
       switch (expression->to_data_type.type)
       {
       case TYPE_FLOAT:
+      case TYPE_DOUBLE:
       case TYPE_BOOL:
       case TYPE_INTEGER:
+      case TYPE_UNSIGNED_INTEGER:
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
       case TYPE_STRING:
         valid = true;
         break;
@@ -2339,8 +2462,12 @@ static DataType check_cast_expression(CastExpr* expression)
       {
       case TYPE_BOOL:
       case TYPE_FLOAT:
+      case TYPE_DOUBLE:
       case TYPE_INTEGER:
       case TYPE_STRING:
+      case TYPE_UNSIGNED_INTEGER:
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
         valid = true;
         break;
 
@@ -2554,15 +2681,35 @@ static DataType check_unary_expression(UnaryExpr* expression)
   switch (op.type)
   {
   case TOKEN_MINUS:
-    if (data_type.type != TYPE_INTEGER && data_type.type != TYPE_FLOAT)
+    switch (data_type.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+      break;
+    default:
       error_operation_not_defined(op, data_type);
+      break;
+    }
 
     expression->data_type = data_type;
     break;
 
   case TOKEN_TILDE:
-    if (data_type.type != TYPE_INTEGER)
+    switch (data_type.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      break;
+    default:
       error_operation_not_defined(op, data_type);
+      break;
+    }
 
     expression->data_type = data_type;
     break;
@@ -2583,8 +2730,19 @@ static DataType check_unary_expression(UnaryExpr* expression)
 
   case TOKEN_PLUS_PLUS:
   case TOKEN_MINUS_MINUS:
-    if (data_type.type != TYPE_INTEGER && data_type.type != TYPE_FLOAT)
+    switch (data_type.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+      break;
+    default:
       error_operation_not_defined(op, data_type);
+      break;
+    }
 
     expression->data_type = check_expression(expression->expr);
     break;
@@ -2704,7 +2862,7 @@ static DataType check_binary_expression(BinaryExpr* expression)
     }
 
     DataType function_data_type = variable->data_type;
-    expand_function_group(&function_data_type, &right, 1);
+    expand_function_group(&function_data_type, &expression->right, &right, 1);
 
     if (function_data_type.type == TYPE_FUNCTION_GROUP)
     {
@@ -2722,7 +2880,7 @@ static DataType check_binary_expression(BinaryExpr* expression)
     data_type_inference(&expression->right, &right, &array_at(&function->parameters, 1)->data_type);
 
     if (!equal_data_type(right, array_at(&function->parameters, 1)->data_type) &&
-        !assignable_data_type(false, array_at(&function->parameters, 1)->data_type, right))
+        !assignable_data_type(array_at(&function->parameters, 1)->data_type, right))
     {
       error_type_mismatch(op, array_at(&function->parameters, 1)->data_type, right);
       return DATA_TYPE(TYPE_VOID);
@@ -2741,37 +2899,67 @@ skip:
 
   if (!equal_data_type(left, right))
   {
-    if (!upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_INTEGER)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_BOOL), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_ARRAY), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_OBJECT), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_ALIAS), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER),
-                DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_MEMBER),
-                DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_INTERNAL),
-                DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_TEMPLATE),
-                DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_GROUP),
-                DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE), DATA_TYPE(TYPE_STRING)) &&
-        !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE_TEMPLATE),
-                DATA_TYPE(TYPE_STRING)) &&
+    if (can_retype_literal(expression->left, right))
+    {
+      retype_literal(expression->left, right);
+      left = right;
+    }
+    else if (can_retype_literal(expression->right, left))
+    {
+      retype_literal(expression->right, left);
+      right = left;
+    }
+    else if ( //
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
 
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_INTEGER)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_STRING)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_OBJECT)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ARRAY)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ANY)) &&
-        !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_NULL)))
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_DOUBLE)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
+              DATA_TYPE(TYPE_DOUBLE)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_DOUBLE)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG), DATA_TYPE(TYPE_DOUBLE)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_DOUBLE)) &&
+
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_INTEGER)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_LONG)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
+
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
+              DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_DOUBLE), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_BOOL), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_ARRAY), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_OBJECT), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_ALIAS), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER),
+              DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_MEMBER), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_INTERNAL),
+              DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_TEMPLATE),
+              DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_GROUP), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE), DATA_TYPE(TYPE_STRING)) &&
+      !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE_TEMPLATE),
+              DATA_TYPE(TYPE_STRING)) &&
+
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_INTEGER)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_LONG)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_STRING)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_OBJECT)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ARRAY)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ANY)) &&
+      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_NULL)))
     {
       error_type_mismatch(expression->op, left, right);
     }
@@ -2810,39 +2998,90 @@ skip:
     expression->right_data_type = DATA_TYPE(TYPE_BOOL);
     expression->return_data_type = DATA_TYPE(TYPE_BOOL);
     break;
+
   case TOKEN_EQUAL_EQUAL:
   case TOKEN_BANG_EQUAL:
-    if (left.type != TYPE_INTEGER && left.type != TYPE_FLOAT && left.type != TYPE_BOOL &&
-        left.type != TYPE_OBJECT && left.type != TYPE_CHAR && left.type != TYPE_STRING)
+    switch (left.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+    case TYPE_BOOL:
+    case TYPE_OBJECT:
+    case TYPE_CHAR:
+    case TYPE_STRING:
+      expression->return_data_type = DATA_TYPE(TYPE_BOOL);
+      break;
+    default:
       error_operation_not_defined(op, left);
+      break;
+    }
 
-    expression->return_data_type = DATA_TYPE(TYPE_BOOL);
     break;
+
   case TOKEN_GREATER:
   case TOKEN_GREATER_EQUAL:
   case TOKEN_LESS:
   case TOKEN_LESS_EQUAL:
-    if (left.type != TYPE_CHAR && left.type != TYPE_INTEGER && left.type != TYPE_FLOAT &&
-        left.type != TYPE_BOOL)
+    switch (left.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+    case TYPE_CHAR:
+      expression->return_data_type = DATA_TYPE(TYPE_BOOL);
+      break;
+    default:
       error_operation_not_defined(op, left);
-
-    expression->return_data_type = DATA_TYPE(TYPE_BOOL);
+      break;
+    }
     break;
+
   case TOKEN_PLUS:
-    if (left.type == TYPE_CHAR)
+    switch (left.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+    case TYPE_STRING:
+      break;
+    case TYPE_CHAR:
       expression->return_data_type = DATA_TYPE(TYPE_INTEGER);
-    else if (left.type != TYPE_INTEGER && left.type != TYPE_FLOAT && left.type != TYPE_STRING)
+      break;
+    default:
       error_operation_not_defined(op, left);
-
+      break;
+    }
     break;
+
   case TOKEN_MINUS:
   case TOKEN_STAR:
   case TOKEN_SLASH:
-    if (left.type == TYPE_CHAR)
+    switch (left.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+    case TYPE_FLOAT:
+    case TYPE_DOUBLE:
+      break;
+    case TYPE_CHAR:
       expression->return_data_type = DATA_TYPE(TYPE_INTEGER);
-    else if (left.type != TYPE_INTEGER && left.type != TYPE_FLOAT)
+      break;
+    default:
       error_operation_not_defined(op, left);
-
+      break;
+    }
     break;
 
   case TOKEN_PERCENT:
@@ -2851,13 +3090,22 @@ skip:
   case TOKEN_CARET:
   case TOKEN_LESS_LESS:
   case TOKEN_GREATER_GREATER:
-    if (left.type == TYPE_CHAR)
+    switch (left.type)
+    {
+    case TYPE_INTEGER:
+    case TYPE_UNSIGNED_INTEGER:
+    case TYPE_LONG:
+    case TYPE_UNSIGNED_LONG:
+      break;
+    case TYPE_CHAR:
       expression->return_data_type = DATA_TYPE(TYPE_INTEGER);
-    else if (left.type != TYPE_INTEGER)
+      break;
+    default:
       error_operation_not_defined(op, left);
+      break;
+    }
 
     break;
-
   default:
     error_unknown_operation(op);
   }
@@ -2935,7 +3183,7 @@ static DataType check_assignment_expression(AssignExpr* expression)
   data_type_inference(&expression->value, &value_data_type, &target_data_type);
 
   if (!equal_data_type(target_data_type, value_data_type) &&
-      !assignable_data_type(false, target_data_type, value_data_type))
+      !assignable_data_type(target_data_type, value_data_type))
   {
     error_type_mismatch(expression->op, target_data_type, value_data_type);
     return DATA_TYPE(TYPE_VOID);
@@ -3015,7 +3263,8 @@ static DataType check_call_expression(CallExpr* expression)
   for (unsigned int i = 0; i < expression->arguments.size; i++)
     argument_data_types[i] = check_expression(expression->arguments.elems[i]);
 
-  expand_function_group(&callee_data_type, argument_data_types, expression->arguments.size);
+  expand_function_group(&callee_data_type, expression->arguments.elems, argument_data_types,
+                        expression->arguments.size);
 
   if (callee_data_type.type == TYPE_FUNCTION_GROUP)
   {
@@ -3076,7 +3325,7 @@ static DataType check_call_expression(CallExpr* expression)
                           &parameter_data_type);
 
       if (!equal_data_type(argument_data_type, parameter_data_type) &&
-          !assignable_data_type(false, parameter_data_type, argument_data_type))
+          !assignable_data_type(parameter_data_type, argument_data_type))
       {
         error_type_mismatch(expression->argument_tokens.elems[i - 1], parameter_data_type,
                             argument_data_type);
@@ -3116,7 +3365,7 @@ static DataType check_call_expression(CallExpr* expression)
                           &parameter_data_type);
 
       if (!equal_data_type(argument_data_type, parameter_data_type) &&
-          !assignable_data_type(false, parameter_data_type, argument_data_type))
+          !assignable_data_type(parameter_data_type, argument_data_type))
       {
         error_type_mismatch(expression->argument_tokens.elems[i], parameter_data_type,
                             argument_data_type);
@@ -3173,7 +3422,7 @@ static DataType check_call_expression(CallExpr* expression)
                           &parameter_data_type);
 
       if (!equal_data_type(argument_data_type, parameter_data_type) &&
-          !assignable_data_type(false, parameter_data_type, argument_data_type))
+          !assignable_data_type(parameter_data_type, argument_data_type))
       {
         Token argument_token;
 
@@ -3204,7 +3453,8 @@ static DataType check_call_expression(CallExpr* expression)
                      variable->data_type.type == TYPE_FUNCTION_GROUP))
     {
       DataType function_data_type = variable->data_type;
-      expand_function_group(&function_data_type, argument_data_types, expression->arguments.size);
+      expand_function_group(&function_data_type, expression->arguments.elems, argument_data_types,
+                            expression->arguments.size);
 
       if (function_data_type.type == TYPE_FUNCTION_GROUP)
       {
@@ -3236,7 +3486,7 @@ static DataType check_call_expression(CallExpr* expression)
                             &parameter_data_type);
 
         if (!equal_data_type(argument_data_type, parameter_data_type) &&
-            !assignable_data_type(false, parameter_data_type, argument_data_type))
+            !assignable_data_type(parameter_data_type, argument_data_type))
         {
           error_type_mismatch(expression->argument_tokens.elems[i], parameter_data_type,
                               argument_data_type);
@@ -3282,7 +3532,7 @@ static DataType check_call_expression(CallExpr* expression)
       data_type_inference(&expression->arguments.elems[0], &argument_data_type, &data_type);
 
       if (!equal_data_type(argument_data_type, data_type) &&
-          !assignable_data_type(false, data_type, argument_data_type))
+          !assignable_data_type(data_type, argument_data_type))
       {
         error_type_mismatch(expression->argument_tokens.elems[0], data_type, argument_data_type);
         checker.error = false;
@@ -3680,7 +3930,7 @@ static DataType check_access_expression(AccessExpr* expression)
       expression->data_type.function_internal.name = "string.hash";
       expression->data_type.function_internal.this = expression->expr;
       expression->data_type.function_internal.return_type = ALLOC(DataType);
-      expression->data_type.function_internal.return_type->type = TYPE_INTEGER;
+      expression->data_type.function_internal.return_type->type = TYPE_UNSIGNED_LONG;
 
       array_init(&expression->data_type.function_internal.parameter_types);
       array_add(&expression->data_type.function_internal.parameter_types, data_type);
@@ -3854,7 +4104,9 @@ static DataType check_access_expression(AccessExpr* expression)
     error_cannot_find_member_name(expression->name, name, data_type);
     return DATA_TYPE(TYPE_VOID);
   }
-  else if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_FLOAT ||
+  else if (data_type.type == TYPE_INTEGER || data_type.type == TYPE_UNSIGNED_INTEGER ||
+           data_type.type == TYPE_LONG || data_type.type == TYPE_UNSIGNED_LONG ||
+           data_type.type == TYPE_FLOAT || data_type.type == TYPE_DOUBLE ||
            data_type.type == TYPE_CHAR || data_type.type == TYPE_BOOL)
   {
     const char* name = expression->name.lexeme;
@@ -3862,17 +4114,27 @@ static DataType check_access_expression(AccessExpr* expression)
     if (strcmp("hash", name) == 0)
     {
       const char* function_name;
+
       switch (data_type.type)
       {
-
       case TYPE_BOOL:
       case TYPE_CHAR:
       case TYPE_INTEGER:
+      case TYPE_UNSIGNED_INTEGER:
         function_name = "int.hash";
         break;
       case TYPE_FLOAT:
         function_name = "float.hash";
         break;
+
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
+        function_name = "long.hash";
+        break;
+      case TYPE_DOUBLE:
+        function_name = "double.hash";
+        break;
+
       default:
         UNREACHABLE("Unknown data type hash");
       }
@@ -3881,7 +4143,7 @@ static DataType check_access_expression(AccessExpr* expression)
       expression->data_type.function_internal.name = function_name;
       expression->data_type.function_internal.this = expression->expr;
       expression->data_type.function_internal.return_type = ALLOC(DataType);
-      expression->data_type.function_internal.return_type->type = TYPE_INTEGER;
+      expression->data_type.function_internal.return_type->type = TYPE_UNSIGNED_LONG;
 
       array_init(&expression->data_type.function_internal.parameter_types);
       array_add(&expression->data_type.function_internal.parameter_types, data_type);
@@ -3900,10 +4162,16 @@ static DataType check_access_expression(AccessExpr* expression)
       case TYPE_BOOL:
       case TYPE_CHAR:
       case TYPE_INTEGER:
+      case TYPE_UNSIGNED_INTEGER:
+      case TYPE_LONG:
+      case TYPE_UNSIGNED_LONG:
         error_cannot_find_member_name(expression->name, name, data_type);
         return DATA_TYPE(TYPE_VOID);
       case TYPE_FLOAT:
         function_name = "float.sqrt";
+        break;
+      case TYPE_DOUBLE:
+        function_name = "double.sqrt";
         break;
       default:
         UNREACHABLE("Unknown data type hash");
@@ -3913,7 +4181,7 @@ static DataType check_access_expression(AccessExpr* expression)
       expression->data_type.function_internal.name = function_name;
       expression->data_type.function_internal.this = expression->expr;
       expression->data_type.function_internal.return_type = ALLOC(DataType);
-      expression->data_type.function_internal.return_type->type = TYPE_FLOAT;
+      expression->data_type.function_internal.return_type->type = data_type.type;
 
       array_init(&expression->data_type.function_internal.parameter_types);
       array_add(&expression->data_type.function_internal.parameter_types, data_type);
@@ -3941,9 +4209,9 @@ static DataType check_index_expression(IndexExpr* expression)
 
   if (expr_data_type.type == TYPE_STRING)
   {
-    if (index_data_type.type != TYPE_INTEGER)
+    if (!is_int_data_type(index_data_type))
     {
-      error_index_not_an_int(expression->expr_token);
+      error_index_not_an_integral(expression->expr_token);
       return DATA_TYPE(TYPE_VOID);
     }
 
@@ -3955,9 +4223,9 @@ static DataType check_index_expression(IndexExpr* expression)
   }
   else if (expr_data_type.type == TYPE_ARRAY)
   {
-    if (index_data_type.type != TYPE_INTEGER)
+    if (!is_int_data_type(index_data_type))
     {
-      error_index_not_an_int(expression->expr_token);
+      error_index_not_an_integral(expression->expr_token);
       return DATA_TYPE(TYPE_VOID);
     }
 
@@ -3986,10 +4254,12 @@ static DataType check_index_expression(IndexExpr* expression)
     DataType function_data_type = variable->data_type;
 
     if (checker.assignment)
-      expand_function_group(&function_data_type, (DataType[]){ index_data_type, value_data_type },
-                            2);
+      expand_function_group(&function_data_type,
+                            (Expr*[]){ expression->index, checker.assignment->value },
+                            (DataType[]){ index_data_type, value_data_type }, 2);
     else
-      expand_function_group(&function_data_type, &index_data_type, 1);
+      expand_function_group(&function_data_type, (Expr*[]){ expression->index }, &index_data_type,
+                            1);
 
     if (function_data_type.type == TYPE_FUNCTION_GROUP)
     {
@@ -4010,8 +4280,7 @@ static DataType check_index_expression(IndexExpr* expression)
                         &array_at(&function->parameters, 1)->data_type);
 
     if (!equal_data_type(index_data_type, array_at(&function->parameters, 1)->data_type) &&
-        !assignable_data_type(false, array_at(&function->parameters, 1)->data_type,
-                              index_data_type))
+        !assignable_data_type(array_at(&function->parameters, 1)->data_type, index_data_type))
     {
       error_not_indexable_missing_overload(expression->expr_token, index_data_type,
                                            value_data_type);
@@ -4031,8 +4300,7 @@ static DataType check_index_expression(IndexExpr* expression)
                           &array_at(&function->parameters, 2)->data_type);
 
       if (!equal_data_type(value_data_type, array_at(&function->parameters, 2)->data_type) &&
-          !assignable_data_type(false, array_at(&function->parameters, 2)->data_type,
-                                value_data_type))
+          !assignable_data_type(array_at(&function->parameters, 2)->data_type, value_data_type))
       {
         error_not_indexable_missing_overload(expression->expr_token, index_data_type,
                                              value_data_type);
@@ -4079,7 +4347,7 @@ static DataType check_is_expression(IsExpr* expression)
   switch (expression->expr_data_type.type)
   {
   case TYPE_ANY:
-    if (!assignable_data_type(true, expression->expr_data_type, expression->is_data_type))
+    if (!assignable_to_any(expression->expr_data_type, expression->is_data_type))
     {
       error_type_is_not_assignable(expression->is_data_type_token.token, expression->is_data_type,
                                    expression->expr_data_type);
@@ -4111,8 +4379,10 @@ static DataType check_if_expression(IfExpr* expression)
   DataType left_data_type = check_expression(expression->left);
   DataType right_data_type = check_expression(expression->right);
 
+  data_type_inference(&expression->right, &right_data_type, &left_data_type);
+
   if (!equal_data_type(left_data_type, right_data_type) &&
-      !assignable_data_type(false, left_data_type, right_data_type))
+      !assignable_data_type(left_data_type, right_data_type))
   {
     error_ternary_type_mismatch(expression->body_token, left_data_type, right_data_type);
   }
@@ -4185,7 +4455,7 @@ static void check_return_statement(ReturnStmt* statement)
     data_type_inference(&statement->expr, &data_type, &checker.function->data_type);
 
     if (!equal_data_type(checker.function->data_type, data_type) &&
-        !assignable_data_type(false, checker.function->data_type, data_type))
+        !assignable_data_type(checker.function->data_type, data_type))
     {
       error_type_mismatch(statement->keyword, checker.function->data_type, data_type);
       return;
@@ -4356,7 +4626,7 @@ static void check_variable_declaration(VarStmt* statement)
                         &statement->data_type);
 
     if (!equal_data_type(statement->data_type, statement->initializer_data_type) &&
-        !assignable_data_type(false, statement->data_type, statement->initializer_data_type))
+        !assignable_data_type(statement->data_type, statement->initializer_data_type))
     {
       error_type_mismatch(statement->equals, statement->data_type,
                           statement->initializer_data_type);
@@ -4423,7 +4693,7 @@ static void check_match_statement(MatchStmt* statement)
         checker.error = false;
       }
 
-      if (!assignable_data_type(true, data_type, variable_statement->data_type))
+      if (!assignable_to_any(data_type, variable_statement->data_type))
       {
         error_type_is_not_assignable(variable_statement->type.token, variable_statement->data_type,
                                      data_type);

@@ -103,7 +103,7 @@ for (const filename of scripts) {
       .split("\n")
       .filter((line) => line.startsWith("#!") || line.startsWith("#<"))
       .map((line) => {
-        const matches = line.match(/^#!\s*([0-9]+):([0-9]+)-([0-9]+):([0-9]+) (.+)$/);
+        const matches = line.replaceAll("\r", "").match(/^#!\s*([0-9]+):([0-9]+)-([0-9]+):([0-9]+) (.+)$/);
 
         return matches ? {
           filename,
@@ -120,8 +120,12 @@ for (const filename of scripts) {
 
     cyth._cyth_wasm_init();
     cyth._cyth_wasm_load_function(encodeText("void log(int n)"), encodeText("env"));
+    cyth._cyth_wasm_load_function(encodeText("void log(uint n)"), encodeText("env"));
+    cyth._cyth_wasm_load_function(encodeText("void log(long n)"), encodeText("env"));
+    cyth._cyth_wasm_load_function(encodeText("void log(ulong n)"), encodeText("env"));
     cyth._cyth_wasm_load_function(encodeText("void log(bool n)"), encodeText("env"));
     cyth._cyth_wasm_load_function(encodeText("void log(float n)"), encodeText("env"));
+    cyth._cyth_wasm_load_function(encodeText("void log(double n)"), encodeText("env"));
     cyth._cyth_wasm_load_function(encodeText("void log(char n)"), encodeText("env"));
     cyth._cyth_wasm_load_function(encodeText("void log(string n)"), encodeText("env"));
     cyth._cyth_wasm_load_string(encodeText(filename), encodeText(text));
@@ -150,10 +154,14 @@ for (const filename of scripts) {
         env: {
           "log.void()": log,
           "log.void(int)": log,
+          "log.void(long)": log,
           "log.void(float)": log,
+          "log.void(double)": log,
           "log.void(string)": log,
           "log.void(char)": log,
           "log.void(bool)": log,
+          "log.void(uint)": (output) => log(output >>> 0),
+          "log.void(ulong)": (output) => log(BigInt.asUintN(64, output)),
         },
       });
 

@@ -168,7 +168,11 @@ make
   - [`bool`](#bool)
   - [`char`](#char)
   - [`int`](#int)
+  - [`uint`](#uint)
+  - [`long`](#long)
+  - [`ulong`](#ulong)
   - [`float`](#float)
+  - [`double`](#double)
 - [Pointer Types](#pointer-types)
   - [`string`](#string)
   - [`any`](#any)
@@ -216,6 +220,33 @@ _Example:_
 int myInt = 10
 ```
 
+### `uint`
+Possible values: `0` to `4294967295`  
+Default value: `0`  
+
+_Example:_
+```cpp
+uint myUint = 10
+```
+
+### `long`
+Possible values: `-9223372036854775808` to `9223372036854775807`  
+Default value: `0`  
+
+_Example:_
+```cpp
+long myLong = 5000000000
+```
+
+### `ulong`
+Possible values: `0` to `18446744073709551615`  
+Default value: `0`  
+
+_Example:_
+```cpp
+ulong myUlong = 5000000000
+```
+
 ### `float`
 Possible values: `± 1.5 x 10−45` to `± 3.4 x 1038`  
 Default value: `0.0`  
@@ -223,6 +254,15 @@ Default value: `0.0`
 _Example:_
 ```cpp
 float myFloat = 12.25
+```
+
+### `double`
+Possible values: `± 5.0 x 10−324` to `± 1.7 x 10308`  
+Default value: `0.0`  
+
+_Example:_
+```cpp
+double myDouble = 3.141592653589793
 ```
 
 ### Pointer Types
@@ -792,7 +832,11 @@ The fundamental rule to remember is: if it's not a primitive type, then it is a 
 | C | Cyth |
 | -------- | -------- |
 | int   | int |
+| unsigned int   | uint |
+| int64_t   | long |
+| uint64_t   | ulong |
 | float   | float |
+| double   | double |
 | bool   | bool |
 | char   | char |
 |  |  |

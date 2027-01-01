@@ -26,8 +26,8 @@ class Map<K, V>
   V __get__(K key)
     return get(key)
 
-  int hash(K key)
-    int hash = key.hash() % buckets.length
+  ulong hash(K key)
+    ulong hash = key.hash() % (ulong)buckets.length
 
     if hash < 0
       hash = hash * -1
@@ -35,7 +35,7 @@ class Map<K, V>
     return hash
 
   void set(K key, V value)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> head = buckets[index]
     Entry<K, V> current = head
 
@@ -55,7 +55,7 @@ class Map<K, V>
       resize()
 
   V get(K key)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> current = buckets[index]
 
     while current != null
@@ -68,7 +68,7 @@ class Map<K, V>
     return current.value
 
   void remove(K key)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> current = buckets[index]
     Entry<K, V> prev = null
 

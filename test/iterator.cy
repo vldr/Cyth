@@ -73,8 +73,8 @@ class Map<K, V>
     int __get__(MapIterator iterator)
       return iterator.index
 
-    int hash(K key)
-        int h = key.hash() % bucketCount
+    ulong hash(K key)
+        ulong h = key.hash() % (ulong)bucketCount
         if h < 0
             h *= -1
         return h
@@ -96,13 +96,13 @@ class Map<K, V>
                 insert(oldKeys[i], oldValues[i])
 
     void insert(K key, V value)
-        int index = hash(key)
+        ulong index = hash(key)
 
         while used[index]
             if keys[index] == key
                 values[index] = value
                 return
-            index = (index + 1) % bucketCount
+            index = (index + 1) % (ulong)bucketCount
 
         keys[index] = key
         values[index] = value
@@ -116,52 +116,52 @@ class Map<K, V>
             resize()
 
     bool contains(K key)
-        int index = hash(key)
-        int start = index
+        ulong index = hash(key)
+        ulong start = index
 
         while used[index]
             if keys[index] == key
                 return true
-            index = (index + 1) % bucketCount
+            index = (index + 1) % (ulong)bucketCount
             if index == start
                 return false
 
         return false
 
     V get(K key)
-        int index = hash(key)
-        int start = index
+        ulong index = hash(key)
+        ulong start = index
 
         while used[index]
             if keys[index] == key
                 return values[index]
-            index = (index + 1) % bucketCount
+            index = (index + 1) % (ulong)bucketCount
             if index == start
                 break
 
         return V()
 
     void remove(K key)
-        int index = hash(key)
-        int start = index
+        ulong index = hash(key)
+        ulong start = index
 
         while used[index]
             if keys[index] == key
                 used[index] = false
                 size -= 1
 
-                int next = (index + 1) % bucketCount
+                ulong next = (index + 1) % (ulong)bucketCount
                 while used[next]
                     K rehashKey = keys[next]
                     V rehashValue = values[next]
                     used[next] = false
                     size -= 1
                     insert(rehashKey, rehashValue)
-                    next = (next + 1) % bucketCount
+                    next = (next + 1) % (ulong)bucketCount
 
                 return
 
-            index = (index + 1) % bucketCount
+            index = (index + 1) % (ulong)bucketCount
             if index == start
                 return
 

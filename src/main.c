@@ -3,6 +3,7 @@
 #include "include/cyth.h"
 #include "memory.h"
 
+#include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -32,9 +33,29 @@ static void log_int(int n)
   printf("%d\n", n);
 }
 
+static void log_uint(unsigned int n)
+{
+  printf("%u\n", n);
+}
+
 static void log_float(float n)
 {
   printf("%.10g\n", n);
+}
+
+static void log_long(int64_t n)
+{
+  printf("%" PRIi64 "\n", n);
+}
+
+static void log_ulong(uint64_t n)
+{
+  printf("%" PRIu64 "\n", n);
+}
+
+static void log_double(double n)
+{
+  printf("%.17g\n", n);
 }
 
 static void log_char(char n)
@@ -180,8 +201,12 @@ void run(char* source)
     cyth_wasm_set_result_callback(result_callback);
     cyth_wasm_set_import_callback(import_callback);
     cyth_wasm_load_function("void log(int n)", "env");
+    cyth_wasm_load_function("void log(uint n)", "env");
+    cyth_wasm_load_function("void log(long n)", "env");
+    cyth_wasm_load_function("void log(ulong n)", "env");
     cyth_wasm_load_function("void log(bool n)", "env");
     cyth_wasm_load_function("void log(float n)", "env");
+    cyth_wasm_load_function("void log(double n)", "env");
     cyth_wasm_load_function("void log(char n)", "env");
     cyth_wasm_load_function("void log(string n)", "env");
     cyth_wasm_load_string(cyth.input_path, source);
@@ -195,8 +220,12 @@ void run(char* source)
     cyth_set_panic_callback(vm, panic_callback);
     cyth_set_logging(vm, cyth.logging);
     cyth_load_function(vm, "void log(int n)", (uintptr_t)log_int);
+    cyth_load_function(vm, "void log(uint n)", (uintptr_t)log_uint);
+    cyth_load_function(vm, "void log(long n)", (uintptr_t)log_long);
+    cyth_load_function(vm, "void log(ulong n)", (uintptr_t)log_ulong);
     cyth_load_function(vm, "void log(bool n)", (uintptr_t)log_int);
     cyth_load_function(vm, "void log(float n)", (uintptr_t)log_float);
+    cyth_load_function(vm, "void log(double n)", (uintptr_t)log_double);
     cyth_load_function(vm, "void log(char n)", (uintptr_t)log_char);
     cyth_load_function(vm, "void log(string n)", (uintptr_t)log_string);
     cyth_load_string(vm, cyth.input_path, source);

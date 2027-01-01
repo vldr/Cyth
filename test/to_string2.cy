@@ -26,8 +26,8 @@ class Map<K, V>
   V __get__(K key)
     return get(key)
 
-  int hash(K key)
-    int hash = key.hash() % buckets.length
+  ulong hash(K key)
+    ulong hash = key.hash() % (ulong)buckets.length
 
     if hash < 0
       hash = hash * -1
@@ -35,7 +35,7 @@ class Map<K, V>
     return hash
 
   void insert(K key, V value)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> head = buckets[index]
     Entry<K, V> current = head
 
@@ -55,7 +55,7 @@ class Map<K, V>
       resize()
 
   V get(K key)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> current = buckets[index]
 
     while current != null
@@ -68,7 +68,7 @@ class Map<K, V>
     return current.value
 
   void remove(K key)
-    int index = hash(key)
+    ulong index = hash(key)
     Entry<K, V> current = buckets[index]
     Entry<K, V> prev = null
 
@@ -104,9 +104,9 @@ class Map<K, V>
     return size
 
 class Test
-    int value
+    ulong value
 
-    int hash()
+    ulong hash()
         return value
 
     string __str__()
@@ -148,6 +148,6 @@ d["liquid"] = "100"
 log("d: " + d)
 
 # a: Map<Test, string>(\n bucketCount = 16,\n size = 2,\n buckets = [\n  null,\n  Entry<Test, string>$1(\n   key = My value: 1,\n   value = hello,\n   next = null\n  ),\n  Entry<Test, string>$2(\n   key = My value: 2,\n   value = world,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null\n ]\n)
-# b: Map<string, string>(\n bucketCount = 16,\n size = 4,\n buckets = [\n  null,\n  Entry<string, string>$1(\n   key = 26.0,\n   value = 200,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$2(\n   key = 10.0,\n   value = 100,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$3(\n   key = liquid,\n   value = 100,\n   next = Entry<string, string>$4(\n    key = costarring,\n    value = 200,\n    next = null\n   )\n  ),\n  null,\n  null\n ]\n)
+# b: Map<string, string>(\n bucketCount = 16,\n size = 4,\n buckets = [\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$1(\n   key = 10.0,\n   value = 100,\n   next = null\n  ),\n  null,\n  null,\n  Entry<string, string>$2(\n   key = liquid,\n   value = 100,\n   next = Entry<string, string>$3(\n    key = costarring,\n    value = 200,\n    next = null\n   )\n  ),\n  null,\n  Entry<string, string>$4(\n   key = 26.0,\n   value = 200,\n   next = null\n  )\n ]\n)
 # c: Map<Test, string>(\n bucketCount = 16,\n size = 2,\n buckets = [\n  null,\n  Entry<Test, string>$1(\n   key = My value: 1,\n   value = hello,\n   next = null\n  ),\n  Entry<Test, string>$2(\n   key = My value: 2,\n   value = world,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null\n ]\n)
-# d: Map<string, string>(\n bucketCount = 16,\n size = 4,\n buckets = [\n  null,\n  Entry<string, string>$1(\n   key = 26.0,\n   value = 200,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$2(\n   key = 10.0,\n   value = 100,\n   next = null\n  ),\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$3(\n   key = liquid,\n   value = 100,\n   next = Entry<string, string>$4(\n    key = costarring,\n    value = 200,\n    next = null\n   )\n  ),\n  null,\n  null\n ]\n)
+# d: Map<string, string>(\n bucketCount = 16,\n size = 4,\n buckets = [\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  null,\n  Entry<string, string>$1(\n   key = 10.0,\n   value = 100,\n   next = null\n  ),\n  null,\n  null,\n  Entry<string, string>$2(\n   key = liquid,\n   value = 100,\n   next = Entry<string, string>$3(\n    key = costarring,\n    value = 200,\n    next = null\n   )\n  ),\n  null,\n  Entry<string, string>$4(\n   key = 26.0,\n   value = 200,\n   next = null\n  )\n ]\n)

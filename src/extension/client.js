@@ -19,6 +19,7 @@ async function activate(context) {
   const encoder = new TextEncoder();
   const diagnostics = vscode.languages.createDiagnosticCollection("cyth");
   const logger = vscode.window.createOutputChannel("Cyth");
+  let currentUri = null;
 
   context.subscriptions.push(diagnostics);
   context.subscriptions.push(logger);
@@ -26,7 +27,11 @@ async function activate(context) {
   cyth._cyth_wasm_set_error_callback(
     cyth.addFunction(
       (filename, startLineNumber, startColumn, endLineNumber, endColumn, message) => {
-        const document = documents.get(cyth.UTF8ToString(filename));
+        const uri = cyth.UTF8ToString(filename);
+        if (uri !== currentUri)
+          return;
+
+        const document = documents.get(uri);
         if (!document)
           return;
 
@@ -48,9 +53,12 @@ async function activate(context) {
     cyth.addFunction(
       (refFilename, refLineNumber, refColumn, defFilename, defLineNumber, defColumn, length) => {
         refFilename = cyth.UTF8ToString(refFilename);
+        if (refFilename !== currentUri)
+          return;
+
         defFilename = cyth.UTF8ToString(defFilename);
 
-        const document = documents.get(refFilename)
+        const document = documents.get(refFilename);
         if (!document)
           return;
 
@@ -67,7 +75,13 @@ async function activate(context) {
           }
         }
 
-        document.links.push({
+        let line = document.links.get(refLineNumber);
+        if (!line) {
+          line = [];
+          document.links.set(refLineNumber, line);
+        }
+
+        line.push({
           refLineNumber,
           refColumn,
           defFilename,
@@ -121,18 +135,18 @@ async function activate(context) {
     if (!documents.get(uri)) {
       documents.set(uri, {
         errors: [],
-        links: [],
-        linkSorted: false,
+        links: new Map(),
       });
     } else {
       documents.get(uri).errors.length = 0;
-      documents.get(uri).links.length = 0;
-      documents.get(uri).linkSorted = false;
+      documents.get(uri).links.clear();
     }
 
     const env = encodeText("env");
     const imports = vscode.workspace.getConfiguration("cyth").get("imports");
     const files = vscode.workspace.getConfiguration("cyth").get("files");
+
+    currentUri = uri;
 
     try {
       cyth._cyth_wasm_init();
@@ -157,49 +171,28 @@ async function activate(context) {
     } catch (err) {
       vscode.window.showErrorMessage(`Cyth crashed: ${err}`);
       return;
+    } finally {
+      currentUri = null;
     }
 
     diagnostics.set(document.uri, documents.get(uri).errors);
   }
 
   function provideDefinition(document, position) {
-    const uri = document.uri.toString();
+    const links = documents.get(document.uri.toString())?.links.get(position.line + 1);
+    if (!links)
+      return;
 
-    if (!documents.get(uri).linkSorted) {
-      documents.get(uri).linkSorted = true;
-      documents.get(uri).links.sort((a, b) => {
-        if (a.refLineNumber !== b.refLineNumber)
-          return a.refLineNumber - b.refLineNumber;
-        return a.refColumn - b.refColumn;
-      });
-    }
+    const column = position.character + 1;
+    let link = null;
 
-    function findLink(links, position) {
-      let low = 0;
-      let high = links.length - 1;
-
-      while (low <= high) {
-        const mid = Math.floor((low + high) / 2);
-        const link = links[mid];
-
-        if (position.line + 1 < link.refLineNumber) {
-          high = mid - 1;
-        } else if (position.line + 1 > link.refLineNumber) {
-          low = mid + 1;
-        } else {
-          if (position.character + 1 < link.refColumn)
-            high = mid - 1;
-          else if (position.character + 1 > link.refColumn + link.length)
-            low = mid + 1;
-          else
-            return link;
-        }
+    for (const item of links) {
+      if (column >= item.refColumn && column <= item.refColumn + item.length) {
+        if (!link || item.length < link.length)
+          link = item;
       }
-
-      return null;
     }
 
-    const link = findLink(documents.get(uri).links, position);
     if (link) {
       const target = new vscode.Range(
         link.defLineNumber - 1,

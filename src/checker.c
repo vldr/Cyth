@@ -2909,57 +2909,67 @@ skip:
       retype_literal(expression->right, left);
       right = left;
     }
-    else if ( //
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
+    else if (!upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_FLOAT)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
+                     DATA_TYPE(TYPE_FLOAT)) &&
 
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_DOUBLE)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
-              DATA_TYPE(TYPE_DOUBLE)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_DOUBLE)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG), DATA_TYPE(TYPE_DOUBLE)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_DOUBLE)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_LONG)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_DOUBLE)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
+                     DATA_TYPE(TYPE_DOUBLE)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_DOUBLE)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG),
+                     DATA_TYPE(TYPE_DOUBLE)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_DOUBLE)) &&
 
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_INTEGER)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_LONG)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_INTEGER)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR),
+                     DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_LONG)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR),
+                     DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
 
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
-              DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_DOUBLE), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_BOOL), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_ARRAY), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_OBJECT), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_ALIAS), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER),
-              DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_MEMBER), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_INTERNAL),
-              DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_TEMPLATE),
-              DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_GROUP), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE), DATA_TYPE(TYPE_STRING)) &&
-      !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE_TEMPLATE),
-              DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_CHAR), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_INTEGER), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_LONG), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FLOAT), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_DOUBLE), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_BOOL), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_ARRAY), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_OBJECT), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_ALIAS), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION), DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_MEMBER),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_INTERNAL),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_TEMPLATE),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_GROUP),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE),
+                     DATA_TYPE(TYPE_STRING)) &&
+             !upcast(expression, &left, &right, DATA_TYPE(TYPE_PROTOTYPE_TEMPLATE),
+                     DATA_TYPE(TYPE_STRING)) &&
 
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_INTEGER)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_LONG)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_STRING)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_FUNCTION_POINTER)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_OBJECT)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ARRAY)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ANY)) &&
-      !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_NULL)))
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_INTEGER)) &&
+             !upcast_boolable_to_bool(expression, &left, &right,
+                                      DATA_TYPE(TYPE_UNSIGNED_INTEGER)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_LONG)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_UNSIGNED_LONG)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_STRING)) &&
+             !upcast_boolable_to_bool(expression, &left, &right,
+                                      DATA_TYPE(TYPE_FUNCTION_POINTER)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_OBJECT)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ARRAY)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_ANY)) &&
+             !upcast_boolable_to_bool(expression, &left, &right, DATA_TYPE(TYPE_NULL)))
     {
       error_type_mismatch(expression->op, left, right);
     }

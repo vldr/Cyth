@@ -36,10 +36,8 @@ vd >> vd
 (int[])vl
 
 #! 11:4-11:5 Mismatched types, expected 'int' but got 'uint'.
-#! 12:4-12:5 Mismatched types, expected 'int' but got 'long'.
 #! 13:4-13:5 Mismatched types, expected 'uint' but got 'ulong'.
 #! 14:4-14:5 Mismatched types, expected 'long' but got 'ulong'.
-#! 15:4-15:6 Mismatched types, expected 'int' but got 'long'.
 #! 16:4-16:5 Mismatched types, expected 'uint' but got 'ulong'.
 #! 18:4-18:5 Operator '%' is not defined for 'double'.
 #! 19:4-19:5 Operator '&' is not defined for 'double'.

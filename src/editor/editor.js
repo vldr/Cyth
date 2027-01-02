@@ -488,8 +488,7 @@ class Editor {
     });
 
     this.errors = [];
-    this.links = [];
-    this.linkSorted = false;
+    this.links = new Map();
     this.encoder = new TextEncoder();
     this.model = monaco.editor.createModel("", "cyth");
     this.editorDeltaDecorationsList = [];
@@ -713,41 +712,19 @@ class Editor {
 
     monaco.languages.registerDefinitionProvider("cyth", {
       provideDefinition: (model, position) => {
-        if (!this.linkSorted) {
-          this.linkSorted = true;
-          this.links.sort((a, b) => {
-            if (a.refLineNumber !== b.refLineNumber)
-              return a.refLineNumber - b.refLineNumber;
-            return a.refColumn - b.refColumn;
-          });
-        }
+        const links = this.links.get(position.lineNumber);
+        if (!links)
+          return;
 
-        function findLink(links, position) {
-          let low = 0;
-          let high = links.length - 1;
+        let link = null;
 
-          while (low <= high) {
-            const mid = Math.floor((low + high) / 2);
-            const link = links[mid];
-
-            if (position.lineNumber < link.refLineNumber) {
-              high = mid - 1;
-            } else if (position.lineNumber > link.refLineNumber) {
-              low = mid + 1;
-            } else {
-              if (position.column < link.refColumn)
-                high = mid - 1;
-              else if (position.column > link.refColumn + link.length)
-                low = mid + 1;
-              else
-                return link;
-            }
+        for (const item of links) {
+          if (position.column >= item.refColumn && position.column <= item.refColumn + item.length) {
+            if (!link || item.length < link.length)
+              link = item;
           }
-
-          return null;
         }
 
-        const link = findLink(this.links, position);
         if (link) {
           return {
             uri: model.uri,
@@ -833,7 +810,13 @@ class Editor {
     if (Module.HEAPU8[defFilename])
       return;
 
-    this.links.push({
+    let line = this.links.get(refLineNumber);
+    if (!line) {
+      line = [];
+      this.links.set(refLineNumber, line);
+    }
+
+    line.push({
       refLineNumber,
       refColumn,
       defLineNumber,
@@ -854,8 +837,7 @@ class Editor {
 
   onInput() {
     this.errors.length = 0;
-    this.links.length = 0;
-    this.linkSorted = false;
+    this.links.clear();
 
     try {
       this.compile(false);
